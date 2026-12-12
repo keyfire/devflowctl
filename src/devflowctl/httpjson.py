@@ -233,8 +233,12 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     /secure/attachment/1 -> /secure/attachment/1/file.png).
     """
 
+    # Python 3.10's HTTPRedirectHandler only binds 301/302/303/307; 308 was added in 3.11.
+    http_error_308 = urllib.request.HTTPRedirectHandler.http_error_302
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        effective_code = 307 if (code == 308 and req.get_method() in ("GET", "HEAD")) else code
+        new_req = super().redirect_request(req, fp, effective_code, msg, headers, newurl)
         if new_req is None:
             return None
         if not _same_origin(req.full_url, new_req.full_url):

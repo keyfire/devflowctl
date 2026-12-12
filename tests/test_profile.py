@@ -583,9 +583,10 @@ def test_the_live_case_the_packaged_profile_is_newer_than_the_code(monkeypatch, 
 def test_the_shipped_profile_loads_without_warnings():
     """Healthy package: the built-in profile parses completely with nothing skipped."""
     contour = profile.load(profile.DEFAULT_NAME, environ={})
+    assert contour.name == "example"
     assert contour.warnings == ()
-    assert contour.stage_parent("54") == "200054"
-    assert contour.stage_parent("55") == "150611603"
+    assert contour.jira.base == "https://issues.example.com"
+    assert "PROJ" in contour.projects
 
 
 def test_the_command_line_answers_with_the_warning_and_the_typo_with_a_refusal(

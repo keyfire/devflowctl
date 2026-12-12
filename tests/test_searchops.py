@@ -450,12 +450,12 @@ def test_confluence_build_cql_and_search_brief():
         "_links": {"base": "https://wiki.example.com"},
         "results": [
             {
-                "id": "150611603",
+                "id": "200055",
                 "type": "page",
                 "title": "Этап #55",
                 "space": {"key": "ACMEProduct"},
                 "version": {"number": 3},
-                "_links": {"webui": "/pages/viewpage.action?pageId=150611603"},
+                "_links": {"webui": "/pages/viewpage.action?pageId=200055"},
             }
         ],
     }
@@ -464,32 +464,32 @@ def test_confluence_build_cql_and_search_brief():
     assert report["ok"] is True and report["total"] == 3 and report["shown"] == 1 and report["truncated"] is True
     assert report["results"] == [
         {
-            "id": "150611603",
+            "id": "200055",
             "title": "Этап #55",
             "space": "ACMEProduct",
             "type": "page",
             "version": 3,
-            "url": "https://wiki.example.com/pages/viewpage.action?pageId=150611603",
+            "url": "https://wiki.example.com/pages/viewpage.action?pageId=200055",
         }
     ]
     text = brief.text(report, "confluence-search")
-    assert "показано 1 из 3" in text and "150611603 [ACMEProduct] Этап #55 (v3)" in text
+    assert "показано 1 из 3" in text and "200055 [ACMEProduct] Этап #55 (v3)" in text
     assert brief.confluence_search_answer(report, "confluence-search")["shown"] == 1
 
 
 def test_confluence_get_view_requests_body_view_and_saves(tmp_path):
     html_view = "<h1>Диаграмма</h1><p><img src=\"diagram.svg\" /></p>" + ("x" * 1200)
     page_data = {
-        "id": "150611603",
+        "id": "200055",
         "title": "Этап #55",
         "space": {"key": "ACMEProduct"},
         "version": {"number": 3},
         "ancestors": [{"id": "6389961"}],
         "body": {"view": {"value": html_view, "representation": "view"}},
-        "_links": {"base": "https://wiki.example.com", "webui": "/pages/viewpage.action?pageId=150611603"},
+        "_links": {"base": "https://wiki.example.com", "webui": "/pages/viewpage.action?pageId=200055"},
     }
-    transport = RouteTransport().add("GET", "/rest/api/content/150611603", 200, page_data)
-    report = taskclose.page_export("150611603", view=True, client=conf_api(transport))
+    transport = RouteTransport().add("GET", "/rest/api/content/200055", 200, page_data)
+    report = taskclose.page_export("200055", view=True, client=conf_api(transport))
     assert report["ok"] is True and report["representation"] == "view"
     assert report["view-truncated"] is True and len(report["view"]) == 1000
     assert report["headings"] == [{"level": 1, "text": "Диаграмма"}]
@@ -499,7 +499,7 @@ def test_confluence_get_view_requests_body_view_and_saves(tmp_path):
     assert compact["representation"] == "view" and compact["view-truncated"] is True
 
     out_file = tmp_path / "page.html"
-    report_out = taskclose.page_export("150611603", view=True, out=str(out_file), client=conf_api(transport))
+    report_out = taskclose.page_export("200055", view=True, out=str(out_file), client=conf_api(transport))
     assert out_file.read_text(encoding="utf-8") == html_view
     assert "view" not in report_out and report_out["out"] == str(out_file.resolve())
 
