@@ -1,0 +1,59 @@
+---
+title: "CI and repository inspection"
+description: "Inspecting GitLab CI pipelines, job logs, section timings, artifacts, registries and repository files without a local clone."
+sidebar:
+  label: CI and repository
+  order: 5
+---
+
+CI and repository commands work against **GitLab REST API v4** without requiring a local clone of the repository (`--project <id-or-group/project>`). Pipeline control commands (`ci-run`, `ci-retry`, `ci-cancel`, `ci-play`) and package file deletion follow the same dry-run-by-default contract (`--apply` to execute).
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `ci-pipelines` | List pipelines of a project or merge request (`--mr`) with branch (`--ref`), `--status`, `--source` and `--sha` filters. |
+| `ci-jobs` | List jobs of a pipeline selected by `--pipeline`, `--mr` (its current head pipeline) or `--ref` (latest pipeline on that branch), with optional `--failed-only`. |
+| `ci-trace` | Read and analyze a job log: stripped ANSI escape codes, `--tail` / `--head`, `--errors` extraction, `--grep` regex search with context lines and GitLab section timing breakdown (`--timings`). |
+| `ci-artifact` | Download a single artifact file (`--artifact-path`) or the entire job artifact archive (`--out`). |
+| `ci-run` | Start a new pipeline on `--ref` with optional `--var KEY=VALUE` variables (dry-run by default, executes with `--apply`). |
+| `ci-retry` | Retry a failed or canceled job (`--job`) or pipeline (`--pipeline`) (dry-run by default). |
+| `ci-cancel` | Cancel a running pipeline (`--pipeline`) or job (`--job`) (dry-run by default). |
+| `ci-play` | Trigger a `manual` job (`--job`) with optional `--var KEY=VALUE` variables (dry-run by default). |
+| `ci-vars` | List project CI/CD variable metadata (`key`, `protected`, `masked`, `environment-scope`) strictly without secret values. |
+| `ci-runners` | List project runners with `--status`, `--tag` and `--paused` filters. |
+| `ci-packages` | List packages in the project Package Registry, inspect package files (`--files`), download (`--download`) or delete (`--delete-file`). |
+| `ci-registry` | List Container Registry repositories of a project or inspect image tags of `--repository-id`. |
+| `ci-triggers` | List configured pipeline triggers while redacting secret trigger tokens (`token-masked`). |
+| `repo-file` | Read a text or binary file from any branch, tag or commit (`--ref`, `--path`), reporting UTF-8 validity, BOM presence and line-ending style (`lf`, `crlf`, `mixed`). |
+| `repo-tree` | List files and directories at `--ref` and `--path` with pagination and safety caps for `--recursive`. |
+
+## Investigating a failed CI job
+
+Instead of downloading megabytes of raw ANSI logs into an AI agent's context window, narrow down the failure in two calls:
+
+```bash
+# 1. List failed jobs on the merge request's head pipeline
+devflowctl ci-jobs --project acme/web-portal --mr 128 --failed-only
+
+# 2. Extract error blocks and collapsible section timings from the failing job
+devflowctl ci-trace --project acme/web-portal 90451 --errors --timings
+
+# 3. Search for a specific stack-trace pattern with surrounding context
+devflowctl ci-trace --project acme/web-portal 90451 --grep "AssertionError|Traceback" --context 4
+```
+
+`ci-trace` parses GitLab's `section_start` / `section_end` markers automatically so slow runner stages (image pull, cache restore, test execution, artifact upload) are visible as structured durations in seconds.
+
+## Reading repository files without cloning
+
+```bash
+# Inspect directory layout on main
+devflowctl repo-tree --project acme/web-portal --ref main --path src
+
+# Read .gitlab-ci.yml directly into JSON (or write raw bytes to --out)
+devflowctl repo-file --project acme/web-portal --ref main --path .gitlab-ci.yml
+devflowctl repo-file --project acme/web-portal --ref v1.4.0 --path docs/diagram.png --out ./diagram.png
+```
+
+Text files larger than `--max-chars` or binary files require `--out <path>` so accidental binary payloads never corrupt terminal or MCP JSON responses.

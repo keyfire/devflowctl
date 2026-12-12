@@ -1,0 +1,29 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments & local secrets
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Documentation site build output
+site/node_modules/
+site/dist/
+site/.astro/
+site/.blume/
+
+# Internal working notes
+docs/BACKLOG*.md

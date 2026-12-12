@@ -1,0 +1,117 @@
+# Example environment profile for devflowctl.
+# Copy this file to `devflowctl.toml` in the root of your repository and adjust
+# the URLs, environment variable names, and project sections for your environment.
+# Print a fresh copy at any time with: devflowctl profile --example
+#
+# An environment profile describes SERVERS (Jira, GitLab, Confluence), while
+# project-specific overrides live in [projects.<KEY>], where <KEY> is the Jira
+# issue prefix (for example, PROJ-42 -> PROJ).
+#
+# Never store secrets here: only list the NAMES of environment variables from
+# which tokens and passwords are read at runtime. Unknown keys raise an error
+# listing valid options instead of failing silently.
+
+name = "example"
+title = "Example development environment (Jira, GitLab, Confluence)"
+
+[jira]
+# Root URL of the Jira Server / Data Center instance (without /rest/api/2).
+base = "https://issues.example.com"
+# Target status name(s) treated as issue completion. Transition IDs are resolved
+# automatically by target status name across project workflows.
+done-status = ["Done", "Closed", "Готово", "Закрыто"]
+# Issue fields requested when inspecting an issue (summary is used for MR titles).
+issue-fields = "summary,status,issuetype,assignee"
+# Role-mapped custom fields (accept either human-readable field name or customfield_NNNNN).
+# Leave empty when your environment does not use that role.
+stage-field = ""
+document-field = ""
+estimate-field = ""
+# Environment variable names; the first non-empty variable wins.
+# If token-env is set and present in the environment, Bearer PAT authentication is used;
+# otherwise Basic authentication (user-env + password-env) is used.
+base-env = ["JIRA_BASE"]
+token-env = []
+user-env = ["JIRA_USER"]
+password-env = ["JIRA_PWD"]
+
+[gitlab]
+base = "https://git.example.com"
+# Default target branch and feature branch template ({issue} is replaced with the issue key).
+target = "main"
+branch = "feature/{issue}"
+# Project slug or numeric ID is usually inferred automatically from the git remote
+# of the working directory; set `project` only when running outside a linked clone.
+base-env = ["GITLAB_BASE"]
+token-env = ["GITLAB_TOKEN"]
+
+[confluence]
+base = "https://wiki.example.com"
+space = "DOCS"
+# Optional fallback host or IP used with a Host header when a proxy blocks the hostname.
+fallback-host = ""
+base-env = ["CONFLUENCE_BASE"]
+fallback-env = ["CONFLUENCE_FALLBACK_HOST"]
+token-env = []
+user-env = ["CONFLUENCE_USER"]
+password-env = ["CONFLUENCE_PWD"]
+# Optional Jira application link name and ID used by Confluence `jira` macros.
+# When omitted, `doc-new` inserts a plain hyperlink to the Jira issue.
+# jira-server = "Jira"
+# jira-server-id = "00000000-0000-0000-0000-000000000000"
+
+[net]
+# TLS certificate verification is enabled by default; disable explicitly only for
+# internal hosts with self-signed certificates.
+verify-tls = true
+timeout = 20
+# Bypass environment/system HTTP proxies for all servers of this profile (works in MCP too).
+no-proxy = false
+
+[docs]
+# Heading of the section holding the work-log table updated by `doc-journal`.
+journal-section = "Работа над проектом"
+# Optional per-section word budgets checked by `doc-check` and `confluence-publish --from-md`:
+# [docs.budgets]
+# "Overview" = 150
+# "Analysis" = 700
+
+# -- Projects ------------------------------------------------------------------
+# Add a section per Jira project key only for settings that differ from the defaults above.
+
+[projects.PROJ]
+jira-id = 10000
+gitlab-project = "group/project"
+confluence-space = "DOCS"
+issue-type = "Task"
+# Default stage when the project's Jira screens do not expose `stage-field`:
+# stage = "1.0"
+# Confluence space template ID (`templateId`) or template page ID used by `doc-new`:
+# document-space-template = "10010"
+# document-template = "200100"
+# Extra required fields enforced by workflow validators (not marked required in createmeta):
+# [projects.PROJ.required-fields]
+# "Bug" = ["versions"]
+
+# Multi-step Jira workflow path when an issue cannot jump straight to done-status:
+# [projects.PROJ.workflow."Bug workflow"]
+# types = ["Bug"]
+# path = ["Open", "In Progress", "Review", "Closed"]
+# wait-subtasks = ["QA:"]
+#
+# [projects.PROJ.workflow."Bug workflow".required]
+# "Review" = ["fixVersions"]
+#
+# [projects.PROJ.workflow."Bug workflow".values]
+# resolution = "Done"
+
+[projects.PROJEXT]
+gitlab-project = "group/project"
+target = "ext/main"
+done-status = "Done"
+branch = "bugfix/{issue}"
+
+# -- Stages --------------------------------------------------------------------
+# Map stage identifier -> parent Confluence page ID for `doc-new`:
+[stages]
+# "1.0" = "100200"

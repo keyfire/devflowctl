@@ -1,0 +1,269 @@
+"""Parsing Jira responses: issue status, transitions, and refusal reasons.
+
+Key invariant: an available transition does NOT mean the issue is open - transition 31 remains
+listed on closed issues. Closed state is determined strictly by status name.
+"""
+
+from __future__ import annotations
+
+from devflowctl import jira
+from devflowctl.httpjson import JsonApi
+
+from fixtures import (
+    ISSUE_DONE,
+    ISSUE_NOT_FOUND,
+    ISSUE_TODO,
+    REMOTE_LINKS,
+    TRANSITIONS,
+    RouteTransport,
+)
+
+
+def client(transport):
+    return JsonApi(base="https://issues.example.com/rest/api/2", transport=transport)
+
+
+def test_issue_card_holds_what_the_procedure_needs():
+    card = jira.issue_card(ISSUE_DONE)
+    assert card["key"] == "WEB-33"
+    assert card["status"] == "Готово"
+    assert card["summary"].startswith("Тёмная схема")
+
+
+def test_done_is_recognized_by_status_name():
+    """Target status name comes from the environment profile and is passed explicitly."""
+    assert jira.is_done(ISSUE_DONE, "Готово") is True
+    assert jira.is_done(ISSUE_TODO, "Готово") is False
+
+
+def test_done_check_ignores_letter_case():
+    data = {"fields": {"status": {"name": "готово"}}}
+    assert jira.is_done(data, "Готово") is True
+
+
+def test_done_check_respects_another_expected_status():
+    """Negative control: a different expected status produces a different result."""
+    assert jira.is_done(ISSUE_DONE, "Закрыто") is False
+
+
+def test_transition_is_found_by_id_given_as_number_or_string():
+    assert jira.find_transition(TRANSITIONS["transitions"], 31)["name"] == "Выполнено"
+    assert jira.find_transition(TRANSITIONS["transitions"], "31")["name"] == "Выполнено"
+    assert jira.find_transition(TRANSITIONS["transitions"], 99) is None
+
+
+def test_transition_card_shows_where_it_leads():
+    """Transition target status matters more than transition name: "Выполнено" leads to "Готово".
+    """
+    card = jira.transition_card(jira.find_transition(TRANSITIONS["transitions"], 31))
+    assert card["name"] == "Выполнено"
+    assert card["to"] == "Готово"
+
+
+def test_missing_issue_is_a_404_answer_with_its_own_words():
+    transport = RouteTransport().add("GET", "/issue/WEB-9999", 404, ISSUE_NOT_FOUND)
+    data, reply = jira.issue(client(transport), "WEB-9999")
+    assert data is None
+    message = jira.explain(reply, "WEB-9999")
+    assert "WEB-9999" in message and "нет в Jira" in message
+    # Negative control: field validation rejection produces a different message.
+    other = RouteTransport().add("GET", "/issue/WEB-33", 401, None)
+    _, unauthorized = jira.issue(client(other), "WEB-33")
+    assert jira.explain(unauthorized, "WEB-33") != message
+    assert "пароль" in jira.explain(unauthorized, "WEB-33").lower()
+
+
+def test_bad_credentials_warn_about_account_lockout():
+    transport = RouteTransport().add("GET", "/issue/WEB-33", 401, None)
+    _, reply = jira.issue(client(transport), "WEB-33")
+    assert "блокирует" in jira.explain(reply, "WEB-33")
+
+
+def test_transition_is_found_by_target_status_not_by_number():
+    """Transition ID belongs to a workflow scheme, and a project may use multiple schemes."""
+    found = jira.transitions_to(TRANSITIONS["transitions"], ["Готово"])
+    assert [item["id"] for item in found] == ["31"]
+    # Case-insensitive; status name is checked rather than transition name ("Выполнено").
+    assert jira.transitions_to(TRANSITIONS["transitions"], ["готово"])[0]["id"] == "31"
+    assert jira.transitions_to(TRANSITIONS["transitions"], ["Выполнено"]) == []
+
+
+def test_several_closing_statuses_are_accepted():
+    """Bugs and tasks have different workflows, so their closed status names may differ."""
+    found = jira.transitions_to(TRANSITIONS["transitions"], ["Закрыто", "Готово"])
+    assert [item["id"] for item in found] == ["31"]
+    assert jira.is_done(ISSUE_DONE, ["Закрыто", "Готово"]) is True
+    assert jira.is_done(ISSUE_TODO, ["Закрыто", "Готово"]) is False
+
+
+def test_transition_call_sends_the_id_in_the_body():
+    transport = RouteTransport().add("POST", "/transitions", 204, None)
+    reply = jira.do_transition(client(transport), "WEB-33", 31)
+    assert reply.ok
+    assert b'"31"' in transport.calls[-1]["data"]
+
+
+# -- remote link type ----------------------------------------------------------
+
+
+def test_remote_link_kind_recognizes_mr_and_confluence_by_address():
+    """REMOTE_LINKS mirrors a live response: Confluence pages include `application.name`, whereas
+    GitLab MRs omit `application` and are identified by `/merge_requests/` in the URL.
+    """
+    confluence_card = jira.remote_link_card(REMOTE_LINKS[0])
+    mr_card = jira.remote_link_card(REMOTE_LINKS[1])
+    assert jira.remote_link_kind(confluence_card) == "confluence"
+    assert jira.remote_link_kind(mr_card) == "mr"
+
+
+def test_remote_link_kind_falls_back_to_other_for_commits_and_the_rest():
+    """A commit is also a GitLab link, not an MR: an issue with two MRs can accumulate a dozen
+    commit links, which must not be reported as MRs in brief output.
+    """
+    commit = jira.remote_link_card(
+        {"object": {
+            "url": "https://git.example.com/acme/web/-/commit/4f59c76c1234",
+            "title": "4f59c76c",
+        }}
+    )
+    assert jira.remote_link_kind(commit) == "other"
+    assert jira.remote_link_kind({}) == "other"
+    assert jira.remote_link_kind({"url": None}) == "other"
+
+
+# -- custom fields and edit screen ---------------------------------------------
+
+
+def test_custom_field_value_formats_scalars_dicts_and_lists():
+    assert jira.custom_field_value(None) is None
+    assert jira.custom_field_value("   ") is None
+    assert jira.custom_field_value("  https://conf/page \r\n") == "https://conf/page"
+    assert jira.custom_field_value(5.0) == 5.0
+    assert jira.custom_field_value(0) == 0
+    assert jira.custom_field_value(False) is False
+    assert jira.custom_field_value({"value": "54", "id": "101", "disabled": False}) == "54"
+    assert jira.custom_field_value(
+        {"value": "Платформа", "child": {"value": "Acme Runtime"}}
+    ) == "Платформа / Acme Runtime"
+    assert jira.custom_field_value(
+        {"name": "alice", "displayName": "Иванов Алексей", "emailAddress": "alice@example.com"}
+    ) == "Иванов Алексей (alice)"
+    assert jira.custom_field_value({"name": "1.1.57", "id": "202"}) == "1.1.57"
+    assert jira.custom_field_value(
+        [{"value": "53"}, {"value": "54"}, {"value": None}, ""]
+    ) == ["53", "54"]
+    assert jira.custom_field_value([None, "  ", {}]) is None
+
+
+def test_custom_fields_keeps_only_non_empty_customfield_entries_with_human_names():
+    data = {
+        "fields": {
+            "summary": "Обычное поле",
+            "customfield_10702": 3.5,
+            "customfield_10102": {"value": "Портал Acme", "id": "901"},
+            "customfield_10701": [{"value": "53"}, {"value": "54"}],
+            "customfield_10999": None,
+            "customfield_10998": "   ",
+            "customfield_10997": [],
+            "customfield_10800": "без имени в names",
+        },
+        "names": {
+            "customfield_10702": "Плановые трудозатраты, дни",
+            "customfield_10102": "Команда",
+            "customfield_10701": "Этап релиза",
+        },
+    }
+    found = jira.custom_fields(data)
+    assert list(found) == [
+        "customfield_10102",
+        "customfield_10701",
+        "customfield_10702",
+        "customfield_10800",
+    ]
+    assert found["customfield_10702"] == {"name": "Плановые трудозатраты, дни", "value": 3.5}
+    assert found["customfield_10102"] == {"name": "Команда", "value": "Портал Acme"}
+    assert found["customfield_10701"] == {"name": "Этап релиза", "value": ["53", "54"]}
+    assert found["customfield_10800"] == {"name": "customfield_10800", "value": "без имени в names"}
+
+
+def test_editmeta_fields_builds_compact_sorted_descriptors():
+    raw = {
+        "customfield_10702": {
+            "name": "Плановые трудозатраты, дни",
+            "required": False,
+            "operations": ["set"],
+            "schema": {"type": "number"},
+        },
+        "components": {
+            "name": "Компоненты",
+            "required": True,
+            "operations": ["add", "set", "remove"],
+            "schema": {"type": "array", "items": "component"},
+            "allowedValues": [{"id": "1", "name": "Ядро"}, {"id": "2", "name": "Сайт"}],
+        },
+        "comment": {
+            "name": "Комментарий",
+            "required": False,
+            "operations": ["add"],
+            "schema": {"type": "comments-page"},
+        },
+    }
+    rows = jira.editmeta_fields(raw)
+    assert [row["id"] for row in rows] == ["comment", "components", "customfield_10702"]
+    assert rows[0] == {
+        "id": "comment",
+        "name": "Комментарий",
+        "required": False,
+        "settable": False,
+        "operations": ["add"],
+        "type": "comments-page",
+        "allowed-count": 0,
+    }
+    assert rows[1] == {
+        "id": "components",
+        "name": "Компоненты",
+        "required": True,
+        "settable": True,
+        "operations": ["add", "set", "remove"],
+        "type": "array",
+        "items": "component",
+        "allowed-count": 2,
+    }
+    assert rows[2] == {
+        "id": "customfield_10702",
+        "name": "Плановые трудозатраты, дни",
+        "required": False,
+        "settable": True,
+        "operations": ["set"],
+        "type": "number",
+        "allowed-count": 0,
+    }
+
+
+def test_field_choice_expands_valid_comma_list_and_suggests_close_matches():
+    meta = {
+        "name": "Компоненты",
+        "schema": {"type": "array", "items": "component"},
+        "allowedValues": [
+            {"id": "101", "name": "Подсистема отчетов"},
+            {"id": "102", "name": "Технический долг"},
+            {"id": "103", "name": "Сервис, биллинг"},
+            *[{"id": str(200 + i), "name": f"Компонент {i:02d}"} for i in range(1, 20)],
+        ],
+    }
+    sent, label, refusal = jira.field_choice(meta, ["Подсистема отчетов; Технический долг"])
+    assert refusal == ""
+    assert sent == [{"id": "101"}, {"id": "102"}]
+    assert "101 Подсистема отчетов" in label and "102 Технический долг" in label
+
+    # A value containing an embedded comma is not split.
+    sent_comma, _, refusal_comma = jira.field_choice(meta, ["Сервис, биллинг"])
+    assert refusal_comma == "" and sent_comma == [{"id": "103"}]
+
+    # On typo or invalid value, suggest close valid options with IDs and an '&' separator hint.
+    sent_bad, _, refusal_bad = jira.field_choice(meta, ["Подсистема отчетов,Техдолг"])
+    assert sent_bad is None
+    assert "не найдено: \"Техдолг\"" in refusal_bad
+    assert "повторяйте имя через \"&\"" in refusal_bad
+    assert "102 Технический долг" in refusal_bad
+    assert "последние 8 из 22" not in refusal_bad

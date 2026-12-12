@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "devflowctl"
+dynamic = ["version"]
+description = "CLI, MCP server and Python library for Jira, GitLab and Confluence workflows: declarative TOML profiles, dry-run by default with post-write verification, end-to-end task closure, CI inspection and section-level Confluence publishing"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "KeyFire" }]
+keywords = ["jira", "gitlab", "confluence", "mcp", "workflow", "cli", "devops", "merge-request"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Natural Language :: Russian",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Version Control :: Git",
+    "Topic :: Software Development :: Bug Tracking",
+]
+dependencies = [
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.urls]
+Homepage = "https://docs.keyfire.ru/devflowctl/"
+Documentation = "https://docs.keyfire.ru/devflowctl/"
+Repository = "https://github.com/keyfire/devflowctl"
+Issues = "https://github.com/keyfire/devflowctl/issues"
+Changelog = "https://github.com/keyfire/devflowctl/blob/main/CHANGELOG.md"
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2,<3"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+devflowctl = "devflowctl.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "devflowctl.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+devflowctl = ["profiles/*.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

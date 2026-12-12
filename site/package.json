@@ -1,0 +1,19 @@
+{
+  "name": "devflowctl-docs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Documentation site for devflowctl, built with Blume.",
+  "type": "module",
+  "scripts": {
+    "sync:docs": "node ../scripts/sync-docs.mjs",
+    "predev": "npm run sync:docs",
+    "dev": "blume dev",
+    "prebuild": "npm run sync:docs",
+    "build": "blume build",
+    "preview": "blume preview"
+  },
+  "devDependencies": {
+    "blume": "^1.1.2",
+    "flexsearch": "^0.8.212"
+  }
+}
