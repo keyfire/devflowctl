@@ -1177,7 +1177,7 @@ def test_the_task_is_walked_to_awaiting_closure_with_the_fields_of_every_transit
     # Fields already populated on the issue are not sent: the validator sees them.
     assert moves["11"] == {} and moves["51"] == {}
     # Profile values: run account, project stage option ID, and site responses.
-    assert moves["41"] == {"customfield_10206": {"name": "tester"}, "customfield_10071": [{"id": "12701"}]}
+    assert moves["41"] == {"customfield_10206": {"name": "tester"}, "customfield_10071": [{"id": "12107"}]}
     assert moves["111"] == {"customfield_11300": {"id": "12102"}}
     assert moves["121"] == {
         "customfield_10900": {"id": "11002"},
