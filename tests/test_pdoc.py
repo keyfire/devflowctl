@@ -130,7 +130,7 @@ def _page_envelope(storage: str, *, page_id: str = "200300", version: int = 5, t
         "id": page_id,
         "type": "page",
         "title": title,
-        "space": {"key": "ACMEProduct"},
+        "space": {"key": "DOCS"},
         "version": {"number": version, "by": {"username": "alice"}},
         "ancestors": [{"id": "200053"}],
         "body": {"storage": {"value": storage, "representation": "storage"}},
@@ -338,7 +338,7 @@ def test_doc_new_from_md_fills_space_template_without_python_scripts(tmp_path):
     conf_tr = _register_users(RouteTransport())
     conf_tr.add("GET", "/experimental/template/10010", 200, SPACE_TEMPLATE_DOC)
     conf_tr.add("GET", "title=", 200, {"results": []})
-    conf_tr.add("GET", "/content/200053", 200, {"id": "200053", "title": "Этап 53"})
+    conf_tr.add("GET", "/content/200053", 200, {"id": "200053", "title": "Релиз 2026.1"})
 
     def handle_create_or_read(method, url, headers):
         if method == "POST":
@@ -346,9 +346,9 @@ def test_doc_new_from_md_fills_space_template_without_python_scripts(tmp_path):
             payload = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
             created_box["storage"] = payload["body"]["storage"]["value"]
             created_box["title"] = payload["title"]
-            env = _page_envelope(created_box["storage"], page_id="150699999", version=1, title=created_box["title"])
+            env = _page_envelope(created_box["storage"], page_id="200999", version=1, title=created_box["title"])
             return 200, json.dumps(env, ensure_ascii=False).encode("utf-8"), {}
-        env = _page_envelope(created_box["storage"], page_id="150699999", version=1, title=created_box["title"])
+        env = _page_envelope(created_box["storage"], page_id="200999", version=1, title=created_box["title"])
         return 200, json.dumps(env, ensure_ascii=False).encode("utf-8"), {}
 
     conf_tr.serve("/content", handle_create_or_read)

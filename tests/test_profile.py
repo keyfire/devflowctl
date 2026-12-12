@@ -56,7 +56,7 @@ def test_single_status_may_be_written_as_a_string():
 
 def test_gitlab_project_takes_a_number_and_a_path():
     """GitLab accepts both numeric IDs and paths - the profile must not require quotes."""
-    assert profile.parse({"gitlab": {"project": 209}}).gitlab.project == "209"
+    assert profile.parse({"gitlab": {"project": 4242}}).gitlab.project == "4242"
     assert profile.parse({"gitlab": {"project": "acme/app"}}).gitlab.project == "acme/app"
 
 
@@ -190,7 +190,7 @@ def test_required_fields_must_be_a_table_of_type_to_fields():
     assert "Ошибка" in str(error.value)
 
 
-def test_the_default_profile_records_the_validator_requirement_of_mc_bugs():
+def test_the_default_profile_records_the_validator_requirement_of_app_bugs():
     """Validator required-fields in a parsed multi-project profile."""
     from jira_process import synthetic_contour
 
@@ -198,7 +198,7 @@ def test_the_default_profile_records_the_validator_requirement_of_mc_bugs():
     assert contour.settings("APP-1").required_for("Ошибка") == ("versions",)
 
 
-def test_the_default_profile_records_the_validator_requirement_of_esite_bugs():
+def test_the_default_profile_records_the_validator_requirement_of_web_bugs():
     """Per-type required-fields in a parsed multi-project profile."""
     from jira_process import synthetic_contour
 
@@ -347,7 +347,7 @@ FLOWS = {
     "projects": {
         "SITE": {
             "done-status": "Закрыт",
-            "stage": "54",
+            "stage": "2026.2",
             "workflow": {
                 "Процесс ошибки": {
                     "types": ["1"],
@@ -442,7 +442,7 @@ def test_a_workflow_keeps_the_subtasks_it_closes_apart_from_the_ones_it_waits_fo
     assert card["close-subtasks"] == ["Аудит:"] and card["wait-subtasks"] == ["Запуск задачи:"]
 
 
-def test_the_default_profile_waits_for_the_esite_process_subtasks_instead_of_closing_them():
+def test_the_default_profile_waits_for_the_web_process_subtasks_instead_of_closing_them():
     """wait-subtasks and workflow default values in a multi-project profile."""
     from jira_process import synthetic_contour
 
@@ -454,7 +454,7 @@ def test_the_default_profile_waits_for_the_esite_process_subtasks_instead_of_clo
     assert contour.settings("APP-1").workflows == ()
 
 
-def test_the_default_profile_leads_esite_bugs_to_closed():
+def test_the_default_profile_leads_web_bugs_to_closed():
     """Bug workflow path in a multi-project profile."""
     from jira_process import synthetic_contour
 
@@ -546,7 +546,7 @@ def test_a_typo_is_still_refused_and_the_refusal_names_the_version(monkeypatch):
 
 
 def _packaged_with(monkeypatch, tmp_path, extra: str) -> None:
-    """Built-in `fresh` profile with a key the in-memory code does not yet recognize, simulating a
+    """Built-in profile with a key the in-memory code does not yet recognize, simulating a
     post-upgrade state.
     """
     text = (profile.PACKAGED / f"{profile.DEFAULT_NAME}.toml").read_text(encoding="utf-8")

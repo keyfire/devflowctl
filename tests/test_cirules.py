@@ -41,7 +41,7 @@ code-lint:
       code-lint app --baseline .lint-baseline
       --enable code/unused-method
 
-Latest to S3:
+publish-image:
   stage: build
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
@@ -50,7 +50,7 @@ Latest to S3:
       changes: это текст скрипта, а не ключ
       echo "it's # не комментарий"
 
-Compile on Element:
+build-app:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: ["app/**/*", "tests/e2e/**/*", ".gitlab-ci.yml"]
@@ -69,19 +69,19 @@ def test_the_site_file_gives_the_changes_of_every_job():
         ("code-lint", "app/**/*"),
         ("code-lint", "tools/**/*"),
         ("code-lint", ".gitlab-ci.yml"),
-        ("Compile on Element", "app/**/*"),
-        ("Compile on Element", "tests/e2e/**/*"),
-        ("Compile on Element", ".gitlab-ci.yml"),
+        ("build-app", "app/**/*"),
+        ("build-app", "tests/e2e/**/*"),
+        ("build-app", ".gitlab-ci.yml"),
     ]
     assert rules.patterns[0]["if"] == '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    assert rules.jobs == ["code-lint", "Compile on Element"]
+    assert rules.jobs == ["code-lint", "build-app"]
     # Block scalar lines are script text, so "changes:" inside them is not a rule. Rules
     # $CI_COMMIT_BRANCH == "master" and $CI_PIPELINE_SOURCE == "web" evaluate to false in an MR
     # pipeline, with no caveats about rules without changes.
     assert rules.unchecked == []
     assert rules.incomplete == []
     assert [(job, len(plan)) for job, plan in rules.plans] == [
-        ("code-lint", 1), ("Latest to S3", 0), ("Compile on Element", 1),
+        ("code-lint", 1), ("publish-image", 0), ("build-app", 1),
     ]
 
 
@@ -92,7 +92,7 @@ def test_files_of_mr_584_fall_under_no_pattern_and_code_does():
     found = cirules.matches(rules.patterns, ["README.md", "app/webapp/module.py"])
     assert [(item["file"], item["job"]) for item in found] == [
         ("app/webapp/module.py", "code-lint"),
-        ("app/webapp/module.py", "Compile on Element"),
+        ("app/webapp/module.py", "build-app"),
     ]
     words = cirules.demand_words({"matches": found, "matches-total": len(found)})
     assert words.startswith(

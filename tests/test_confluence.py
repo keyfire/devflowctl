@@ -325,7 +325,7 @@ def test_page_card_takes_the_nearest_ancestor_as_parent():
     card = confluence.page_card(PAGE)
     assert card["parent"] == "200100"
     assert card["version"] == 4
-    assert card["space"] == "ACMEProduct"
+    assert card["space"] == "DOCS"
 
 
 def test_storage_is_taken_from_the_body():
@@ -453,11 +453,11 @@ def test_a_template_is_read_from_the_experimental_rest_root(tmp_path):
 
     assert report["ok"] is True, report
     assert (report["template"], report["name"], report["space"], report["type"]) == (
-        "10020", "Описание задачи", "ACMEProduct", "page"
+        "10020", "Описание задачи", "DOCS", "page"
     )
     assert report["url"] == (
         "https://wiki.example.com/pages/templates2/viewpagetemplate.action"
-        "?entityId=10020&key=ACMEProduct"
+        "?entityId=10020&key=DOCS"
     )
     assert [heading["text"] for heading in report["headings"]] == [
         "Оглавление", "1. Общие сведения по задаче", "1.1. Причины необходимости"
@@ -488,7 +488,7 @@ def test_without_an_id_the_space_templates_are_listed_page_by_page():
                 200,
                 {
                     "results": [
-                        listed_template("11304968", "Аудит кода"),
+                        listed_template("10030", "Аудит кода"),
                         listed_template("10020", "Описание задачи"),
                     ],
                     "start": 0,
@@ -510,15 +510,15 @@ def test_without_an_id_the_space_templates_are_listed_page_by_page():
         ],
     )
 
-    report = taskclose.template_export(space="ACMEProduct", limit=2, client=client(transport))
+    report = taskclose.template_export(space="DOCS", limit=2, client=client(transport))
 
     assert report["ok"] is True and report["count"] == 3 and report["truncated"] is False
-    assert [row["template"] for row in report["templates"]] == ["11304968", "10020", "10010"]
+    assert [row["template"] for row in report["templates"]] == ["10030", "10020", "10010"]
     # The envelope reports the server URL once - the template link is still full.
     assert report["templates"][1]["url"].startswith("https://wiki.example.com/pages/templates2/")
-    assert report["url"].endswith("listpagetemplates.action?key=ACMEProduct")
+    assert report["url"].endswith("listpagetemplates.action?key=DOCS")
     urls = [call["url"] for call in transport.calls]
-    assert "spaceKey=ACMEProduct" in urls[0] and "start=2" in urls[1]
+    assert "spaceKey=DOCS" in urls[0] and "start=2" in urls[1]
 
 
 def test_the_listing_takes_the_space_of_the_contour():
@@ -616,7 +616,7 @@ def test_publish_refuses_a_file_with_an_unknown_entity_before_the_network(tmp_pa
 def test_publish_dry_run_does_not_write(tmp_path):
     transport = (
         RouteTransport()
-        .add("GET", "/content/200053", 200, {**PAGE, "id": "200053", "title": "Этап #53"})
+        .add("GET", "/content/200053", 200, {**PAGE, "id": "200053", "title": "Релиз 2026.1"})
         .add("GET", "/content?", 200, {"results": []})
     )
     report = taskclose.page_publish(
@@ -1248,7 +1248,7 @@ def test_a_prepared_file_is_not_touched_by_the_blanking():
 # -- reparenting a page --------------------------------------------------------
 
 
-def moved_page(saved_parent="141884537"):
+def moved_page(saved_parent="200537"):
     """Update transport: read, write, and re-read afterward."""
     saved = {
         **PAGE,
@@ -1257,7 +1257,7 @@ def moved_page(saved_parent="141884537"):
     }
     transport = (
         RouteTransport()
-        .add("GET", "/content/141884537", 200, {**PAGE, "id": "141884537", "title": "Hub"})
+        .add("GET", "/content/200537", 200, {**PAGE, "id": "200537", "title": "Hub"})
         .sequence(
             "GET",
             "/content/200156",
@@ -1287,16 +1287,16 @@ def test_update_moves_the_page_under_the_asked_parent(tmp_path):
         profile=CONTOUR,
         issue="WEB-42",
         page_id="200156",
-        parent="141884537",
+        parent="200537",
         base_version="4",
         apply=True,
         force=True,
         client=client(transport),
     )
     assert report["ok"] is True
-    assert report["parent-move"] == {"from": "200100", "to": "141884537"}
-    assert sent_body(transport, "PUT", "/content/200156")["ancestors"] == [{"id": "141884537"}]
-    assert report["result"]["parent"] == "141884537"
+    assert report["parent-move"] == {"from": "200100", "to": "200537"}
+    assert sent_body(transport, "PUT", "/content/200156")["ancestors"] == [{"id": "200537"}]
+    assert report["result"]["parent"] == "200537"
 
 
 def test_a_page_already_under_that_parent_is_not_moved(tmp_path):
@@ -1327,7 +1327,7 @@ def test_an_unfulfilled_move_is_a_failure_not_a_success(tmp_path):
         profile=CONTOUR,
         issue="WEB-42",
         page_id="200156",
-        parent="141884537",
+        parent="200537",
         base_version="4",
         apply=True,
         force=True,
@@ -1344,12 +1344,12 @@ def test_the_planned_run_names_the_move(tmp_path):
         profile=CONTOUR,
         issue="WEB-42",
         page_id="200156",
-        parent="141884537",
+        parent="200537",
         base_version="4",
         client=client(transport),
     )
     assert report["status"] == "planned"
-    assert "перенести" in report["message"] and "141884537" in report["message"]
+    assert "перенести" in report["message"] and "200537" in report["message"]
     assert not transport.made("PUT", "/content/200156")
 
 
@@ -1466,10 +1466,10 @@ def child(page_id, title, version=1):
 def test_children_lists_what_already_lies_under_the_parent():
     transport = (
         RouteTransport()
-        .add("GET", "/content/141884537?", 200, {**PAGE, "id": "141884537", "title": "Hub"})
+        .add("GET", "/content/200537?", 200, {**PAGE, "id": "200537", "title": "Hub"})
         .add(
             "GET",
-            "/content/141884537/child/page",
+            "/content/200537/child/page",
             200,
             {
                 "results": [child("1", "Чек-лист"), child("2", "Аудит", 3)],
@@ -1477,7 +1477,7 @@ def test_children_lists_what_already_lies_under_the_parent():
             },
         )
     )
-    report = taskclose.page_children("141884537", profile=CONTOUR, client=client(transport))
+    report = taskclose.page_children("200537", profile=CONTOUR, client=client(transport))
 
     assert report["ok"] is True
     assert report["title"] == "Hub"
@@ -1493,17 +1493,17 @@ def test_children_lists_what_already_lies_under_the_parent():
 def test_children_walks_the_pages_of_the_listing():
     transport = (
         RouteTransport()
-        .add("GET", "/content/141884537?", 200, {**PAGE, "id": "141884537"})
+        .add("GET", "/content/200537?", 200, {**PAGE, "id": "200537"})
         .sequence(
             "GET",
-            "/content/141884537/child/page",
+            "/content/200537/child/page",
             [
                 (200, {"results": [child("1", "Первая")], "_links": {"next": "/rest/api/..."}}),
                 (200, {"results": [child("2", "Вторая")], "_links": {}}),
             ],
         )
     )
-    report = taskclose.page_children("141884537", profile=CONTOUR, client=client(transport))
+    report = taskclose.page_children("200537", profile=CONTOUR, client=client(transport))
 
     assert [row["id"] for row in report["children"]] == ["1", "2"]
     assert report["truncated"] is False
@@ -1702,7 +1702,7 @@ def test_attach_with_cyrillic_comment_and_without_comment_builds_valid_multipart
     api = client(transport)
 
     data_with, reply_with = confluence.attach(
-        api, "150612929", sample, attachment_id="att1", comment=comment
+        api, "200929", sample, attachment_id="att1", comment=comment
     )
     assert reply_with.ok and data_with is not None
     sent_with = transport.calls[-1]
@@ -1717,7 +1717,7 @@ def test_attach_with_cyrillic_comment_and_without_comment_builds_valid_multipart
     assert parts_with[1][1] == comment.encode("utf-8")
 
     for empty in ("", None):
-        data_no, reply_no = confluence.attach(api, "150612929", sample, comment=empty or "")
+        data_no, reply_no = confluence.attach(api, "200929", sample, comment=empty or "")
         assert reply_no.ok and data_no is not None
         sent_no = transport.calls[-1]
         assert sent_no["headers"]["X-Atlassian-Token"] == "nocheck"
@@ -2108,7 +2108,7 @@ CHECKLIST = (
     "<ac:task><ac:task-id>99</ac:task-id><ac:task-status>incomplete</ac:task-status></ac:task>"
     "]]></ac:plain-text-body></ac:structured-macro>"
 )
-CHECKLIST_ID = "150604700"
+CHECKLIST_ID = "200470"
 
 
 def test_the_listing_names_each_checkbox_with_its_place():

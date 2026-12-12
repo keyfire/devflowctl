@@ -38,7 +38,7 @@ NEEDED = {
     "mr-update": ["502", "--description-file", "описание.md"],
     "issue-create": ["--project", "WEB", "--summary", "Тема"],
     "issue-update": ["--issue", "WEB-33", "--status", "Закрыт"],
-    "ci-trace": ["--job", "1559521"],
+    "ci-trace": ["--job", "901521"],
     "mr-ready": [],
 }
 

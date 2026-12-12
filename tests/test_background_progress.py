@@ -223,7 +223,7 @@ class MergingGitLab(ThreadingHTTPServer):
 
     def master_jobs(self) -> list:
         status = "success" if self.release.is_set() else "running"
-        return [{"id": 1600942, "name": "Docs to S3", "stage": "build", "status": status,
+        return [{"id": 904942, "name": "deploy-docs", "stage": "build", "status": status,
                  "duration": 316.0}]
 
 
@@ -239,7 +239,7 @@ class MergingAnswer(BaseHTTPRequestHandler):
         elif "/repository/branches/" in path:
             self._send(200, {"name": MERGED_SOURCE, "commit": {"id": server.head}})
         elif path.endswith("/pipelines/176290/jobs"):
-            self._send(200, [{"id": 1600900, "name": "code-lint", "stage": "lint",
+            self._send(200, [{"id": 904900, "name": "code-lint", "stage": "lint",
                               "status": "success", "duration": 40.0}])
         elif path.endswith("/pipelines/176303/jobs"):
             self._send(200, server.master_jobs())

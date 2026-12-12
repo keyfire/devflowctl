@@ -36,7 +36,7 @@ BASE_CONTOUR = {
 # Contour with the WEB-33 project defined: it has its own repository, so core tests do not
 # depend on a temporary directory's git remote.
 CONTOUR = profile.parse(
-    {**BASE_CONTOUR, "projects": {"WEB": {"jira-id": 11202, "gitlab-project": 4242}}},
+    {**BASE_CONTOUR, "projects": {"WEB": {"jira-id": 10200, "gitlab-project": 4242}}},
     source="фикстуры тестов",
 )
 
@@ -61,22 +61,22 @@ PIPELINE_STALE = {**PIPELINE_SUCCESS, "id": 165700, "sha": OLD_SHA}
 PIPELINE_FAILED = {**PIPELINE_SUCCESS, "id": 165901, "status": "failed"}
 
 JOB_OK = {
-    "id": 1500909,
+    "id": 900909,
     "name": "code-lint",
     "stage": "lint",
     "status": "success",
     "allow_failure": False,
     "failure_reason": None,
-    "web_url": "https://git.example.com/acme/web/-/jobs/1500909",
+    "web_url": "https://git.example.com/acme/web/-/jobs/900909",
 }
 JOB_FAILED = {
     **JOB_OK,
-    "id": 1500910,
+    "id": 900910,
     "status": "failed",
     "failure_reason": "runner_system_failure",
 }
-JOB_RUNNING = {**JOB_OK, "id": 1500911, "status": "running"}
-JOB_ALLOWED = {**JOB_FAILED, "id": 1500912, "name": "typo-check", "allow_failure": True}
+JOB_RUNNING = {**JOB_OK, "id": 900911, "status": "running"}
+JOB_ALLOWED = {**JOB_FAILED, "id": 900912, "name": "typo-check", "allow_failure": True}
 
 # Failed job log as returned by GET /jobs/<id>/trace: UTF-8 with ANSI escape sequences (colors,
 # line clear) and GitLab section markers (section_start/section_end with carriage returns).
@@ -420,7 +420,7 @@ PAGE = {
     "id": "200156",
     "type": "page",
     "title": "Описание задачи \"Оптимизация клиент-серверного взаимодействия\"",
-    "space": {"key": "ACMEProduct"},
+    "space": {"key": "DOCS"},
     "version": {"number": 4},
     "ancestors": [{"id": "200053"}, {"id": "200100"}],
     "body": {"storage": {"value": PAGE_STORAGE, "representation": "storage"}},
@@ -434,9 +434,9 @@ PAGE = {
 # WEB has two issue types named "Задача" and no stage or project-document fields, whereas APP
 # includes both fields, so the workflow must branch per project rather than per instance.
 
-STAGE_FIELD = "customfield_10701"
-DOCUMENT_FIELD = "customfield_10102"
-ESTIMATE_FIELD = "customfield_10702"
+STAGE_FIELD = "customfield_10071"
+DOCUMENT_FIELD = "customfield_10021"
+ESTIMATE_FIELD = "customfield_10072"
 
 FIELDS_CATALOG = [
     {"id": "summary", "name": "Тема", "schema": {"type": "string", "system": "summary"}},
@@ -457,7 +457,7 @@ STAGE_META = {
     "name": "Этап релиза",
     "required": False,
     "schema": {"type": "array", "items": "option"},
-    "allowedValues": [{"id": "1", "value": "52"}, {"id": "2", "value": "53"}, {"id": "3", "value": "54"}],
+    "allowedValues": [{"id": "1", "value": "2025.4"}, {"id": "2", "value": "2026.1"}, {"id": "3", "value": "2026.2"}],
 }
 DOCUMENT_META = {"name": "Проектный документ", "required": False, "schema": {"type": "string"}}
 ESTIMATE_META = {
@@ -474,10 +474,10 @@ PLAIN_FIELDS = {
 }
 
 # WEB: two issue types share the same name; no role-specific fields on the create screen.
-CREATEMETA_ESITE = {
+CREATEMETA_WEB = {
     "projects": [
         {
-            "id": "11202",
+            "id": "10200",
             "key": "WEB",
             "name": "Веб-портал Acme",
             "issuetypes": [
@@ -522,7 +522,7 @@ def createmeta_server(createmeta: dict):
 
 
 # APP: unique issue type name; role-specific fields are present on the screen.
-CREATEMETA_MC = {
+CREATEMETA_APP = {
     "projects": [
         {
             "id": "10105",
@@ -581,7 +581,7 @@ BUG_FIELDS = {
     VERSIONS_FIELD: VERSIONS_META,
     COMPONENTS_FIELD: COMPONENTS_META,
 }
-CREATEMETA_MC_BUG = {
+CREATEMETA_APP_BUG = {
     "projects": [
         {
             "id": "10105",
@@ -596,10 +596,10 @@ CREATEMETA_MC_BUG = {
 
 # Trimmed WEB Bug create screen under the "Acme: разработка" workflow scheme: only one Bug type
 # remains (former 10603 is gone). Here too, "Затронуты версии" has `required: false`, while the
-# "Fresh Task (bug)" workflow validator rejects Bug creation without a version. The versions
+# Workflow validator rejects Bug creation without a version. The versions
 # list matches the live project, with two archived versions alongside active ones and listed as
 # allowed by the screen.
-ESITE_VERSIONS = [
+WEB_VERSIONS = [
     {"id": "18034", "name": "1.0.2-2209", "archived": False, "released": False},
     {"id": "18035", "name": "1.0.3.1", "archived": True, "released": False},
     {"id": "18036", "name": "1.0.3.2", "archived": True, "released": False},
@@ -609,10 +609,10 @@ ESITE_VERSIONS = [
     {"id": "18040", "name": "1.0.3-6", "archived": False, "released": False},
     {"id": "18041", "name": "1.0.3-7", "archived": False, "released": False},
 ]
-CREATEMETA_ESITE_BUG = {
+CREATEMETA_WEB_BUG = {
     "projects": [
         {
-            "id": "11202",
+            "id": "10200",
             "key": "WEB",
             "name": "Веб-портал Acme",
             "issuetypes": [
@@ -629,7 +629,7 @@ CREATEMETA_ESITE_BUG = {
                             "name": "Затронуты версии",
                             "required": False,
                             "schema": {"type": "array", "items": "version", "system": "versions"},
-                            "allowedValues": ESITE_VERSIONS,
+                            "allowedValues": WEB_VERSIONS,
                         },
                         COMPONENTS_FIELD: {
                             "name": "Компоненты",
@@ -663,13 +663,13 @@ ISSUE_NEW = {
 # element first, and past stages are marked `disabled: true` by an administrator. Uses a
 # synthetic issue key to avoid extra stub routes.
 STAGE_OPTIONS_LONG_LIVED = [
-    {"id": "12106", "value": "40", "disabled": True},
-    {"id": "12107", "value": "41", "disabled": True},
-    {"id": "12114", "value": "45", "disabled": True},
-    {"id": "12200", "value": "46", "disabled": True},
-    {"id": "12506", "value": "51", "disabled": True},
-    {"id": "12700", "value": "53", "disabled": False},
-    {"id": "12701", "value": "54", "disabled": False},
+    {"id": "12101", "value": "2024.3", "disabled": True},
+    {"id": "12102", "value": "2024.4", "disabled": True},
+    {"id": "12103", "value": "2025.1", "disabled": True},
+    {"id": "12104", "value": "2025.2", "disabled": True},
+    {"id": "12105", "value": "2025.3", "disabled": True},
+    {"id": "12106", "value": "2026.1", "disabled": False},
+    {"id": "12107", "value": "2026.2", "disabled": False},
 ]
 ISSUE_LONG_LIVED = {
     "key": "WEB-35",
@@ -680,14 +680,14 @@ ISSUE_WITH_STAGE = {
     "key": "WEB-35",
     "fields": {
         **ISSUE_NEW["fields"],
-        STAGE_FIELD: [{"value": "54"}],
+        STAGE_FIELD: [{"value": "2026.2"}],
     },
 }
 
 STAGE_PAGE = {
     "id": "200053",
-    "title": "Этап #53 01.06.2026 &ndash; 31.08.2026",
-    "space": {"key": "ACMEProduct"},
+    "title": "Релиз 2026.1",
+    "space": {"key": "DOCS"},
     "version": {"number": 12},
 }
 TEMPLATE_STORAGE = "<h1>Оглавление</h1><p>Эталон проектного документа &ndash; текст WEB-5.</p>"
@@ -717,26 +717,26 @@ TEMPLATE_HEAD_STORAGE = (
 TEMPLATE_PAGE = {
     "id": "200100",
     "title": "WEB-5 Оптимизация клиент-серверного взаимодействия",
-    "space": {"key": "ACMEProduct"},
+    "space": {"key": "DOCS"},
     "version": {"number": 30},
     "body": {"storage": {"value": TEMPLATE_STORAGE, "representation": "storage"}},
     "_links": {"base": "https://wiki.example.com", "webui": "/pages/viewpage.action?pageId=200100"},
 }
 DOC_STORAGE = "<h1>Тема</h1><p>Свой текст задачи &ndash; его написал человек.</p>"
 DOC_PAGE = {
-    "id": "141880700",
+    "id": "200700",
     "title": "WEB-35 Переключатель языка в шапке сайта",
-    "space": {"key": "ACMEProduct"},
+    "space": {"key": "DOCS"},
     "version": {"number": 1},
     "ancestors": [{"id": "200053"}],
     "body": {"storage": {"value": DOC_STORAGE, "representation": "storage"}},
-    "_links": {"base": "https://wiki.example.com", "webui": "/pages/viewpage.action?pageId=141880700"},
+    "_links": {"base": "https://wiki.example.com", "webui": "/pages/viewpage.action?pageId=200700"},
 }
-DOC_URL = "https://wiki.example.com/pages/viewpage.action?pageId=141880700"
+DOC_URL = "https://wiki.example.com/pages/viewpage.action?pageId=200700"
 # Same page as returned by title search: the base URL is absent from each result item and lives
 # in the response envelope instead. Because omitting it once produced a relative page URL, the
 # fixture preserves the exact live response shape.
-DOC_PAGE_FOUND = {**DOC_PAGE, "_links": {"webui": "/pages/viewpage.action?pageId=141880700"}}
+DOC_PAGE_FOUND = {**DOC_PAGE, "_links": {"webui": "/pages/viewpage.action?pageId=200700"}}
 SEARCH_BASE = {"_links": {"base": "https://wiki.example.com", "context": ""}}
 
 # Environment configured with role fields and a stages table; cycle-start commands fail without
@@ -751,16 +751,16 @@ FULL_CONTOUR_SOURCE = {
     },
     "projects": {
         "WEB": {
-            "jira-id": 11202,
+            "jira-id": 10200,
             "gitlab-project": 4242,
             "issue-type-id": "10001",
-            "stage": "53",
+            "stage": "2026.1",
             "document-template": "200100",
-            "confluence-space": "ACMEProduct",
+            "confluence-space": "DOCS",
         },
         "APP": {"issue-type": "Задача"},
     },
-    "stages": {"53": "200053", "54": "141899999"},
+    "stages": {"2026.1": "200053", "2026.2": "200200"},
 }
 FULL_CONTOUR = profile.parse(FULL_CONTOUR_SOURCE, source="фикстуры тестов")
 
@@ -866,7 +866,7 @@ SPACE_TEMPLATE = {
     "referencingBlueprint": None,
     "name": "Описание задачи",
     "description": "Описание задачи. Заполняется перед передачей новой задачи на тестирование.",
-    "space": {"id": 8519681, "key": "ACMEProduct", "name": "Acme - Product"},
+    "space": {"id": 10050, "key": "DOCS", "name": "Acme - Docs"},
     "labels": [],
     "templateType": "page",
     "body": {"storage": {"value": TEMPLATE_STORAGE_BODY, "representation": "storage"}},
@@ -906,7 +906,7 @@ SPACE_TEMPLATE_STORAGE = (
     "<h1>Оглавление</h1><p><ac:structured-macro ac:name=\"toc\" ac:schema-version=\"1\" /></p>"
     "<h1>Тема</h1><p><ac:placeholder>Цели, задачи.</ac:placeholder></p>"
     "<h1>Требования</h1><p><ac:placeholder>Список собранных требований.</ac:placeholder></p>"
-    "<h1>Аудит кода</h1><p>Описание процесса: <ac:link><ri:page ri:space-key=\"ACMEProduct\" "
+    "<h1>Аудит кода</h1><p>Описание процесса: <ac:link><ri:page ri:space-key=\"DOCS\" "
     "ri:content-title=\"Аудит кода\" /><ac:plain-text-link-body><![CDATA[Аудит разработки задач]]>"
     "</ac:plain-text-link-body></ac:link></p>"
     "<h1>Работа над проектом</h1><p><ac:placeholder>Результаты всех встреч.</ac:placeholder></p>"
@@ -922,7 +922,7 @@ SPACE_TEMPLATE_DOC = {
     "templateId": "10010",
     "name": "Проектный документ",
     "description": "",
-    "space": {"key": "ACMEProduct"},
+    "space": {"key": "DOCS"},
     "labels": [],
     "templateType": "page",
     "body": {"storage": {"value": SPACE_TEMPLATE_STORAGE, "representation": "storage"}},
@@ -946,7 +946,7 @@ def listed_template(template_id: str, name: str) -> dict:
         "templateId": template_id,
         "name": name,
         "description": f"{name}: образец",
-        "space": {"key": "ACMEProduct"},
+        "space": {"key": "DOCS"},
         "labels": [],
         "templateType": "page",
         "_links": {"self": f"https://wiki.example.com/rest/experimental/template/{template_id}"},
@@ -1054,7 +1054,7 @@ def _span_of(header: str, size: int) -> tuple:
         return max(0, size - int(end)), size
     return int(begin), (min(size, int(end) + 1) if end else size)
 
-# Branch source file with BOM and CRLF, matching how EDT stores project files.
+# Branch source file with UTF-8 BOM and CRLF line endings.
 FILE_BOM_CRLF = b"\xef\xbb\xbf" + "def main():\r\n    return 1\r\n# end\r\n".encode("utf-8")
 FILE_PLAIN = "первая строка\nвторая строка\n".encode("utf-8")
 TREE_PAGE_1 = [

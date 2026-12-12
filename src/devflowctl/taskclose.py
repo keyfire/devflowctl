@@ -649,7 +649,7 @@ class Closing:
         live=None,
     ):
         # Three progress channels: `log` receives all lines; `events` receives only key
-        # milestones (step markers, wait status, merge), which the brief `elemctl` mode prints
+        # milestones (step markers, wait status, merge), which the brief MCP mode prints
         # immediately (otherwise they fall back to `log`). `live(text, changed)` updates an
         # in-place terminal wait line on each tick, suppressing wait lines from `log` and
         # `events`.
@@ -822,13 +822,13 @@ class Closing:
         return template, "шаблон проекта"
 
     def log(self, message):
-        """Verbose progress line (suppressed in brief `elemctl` output)."""
+        """Verbose progress line (suppressed in brief MCP output)."""
         self._log(str(message))
 
     def event(self, message):
         """Key progress line (step marker, wait status, merge, head change).
 
-        Shown even in brief `elemctl` mode so background runs emit output before final
+        Shown even in brief MCP mode so background runs emit output before final
         completion.
         """
         (self._events or self._log)(str(message))
@@ -922,8 +922,6 @@ class Closing:
         worktree_cmd = f"git -C {_word(str(repo_dir))} worktree add {_word(wt_path)} {_word(self.branch)}"
         repeat = self._resume("mr")
         if repeat:
-            if repeat.startswith("devflowctl "):
-                repeat = "elemctl " + repeat[len("devflowctl "):]
             old_repo = f"--repo {_word(str(self.repo))}" if self.repo not in ("", ".") else ""
             new_repo = f"--repo {_word(wt_path)}"
             if old_repo and old_repo in repeat:
@@ -937,7 +935,7 @@ class Closing:
                     repeat = f"{repeat} {new_repo}"
         else:
             sub = "mr-create" if (self.merge_key or not self.issue_key) else "task-close"
-            parts = ["elemctl", sub, "--repo", _word(wt_path)]
+            parts = ["devflowctl", sub, "--repo", _word(wt_path)]
             if sub == "mr-create":
                 parts.extend(["--source", _word(self.branch)])
                 if self.issue_key:
@@ -3139,7 +3137,7 @@ class Closing:
 
     @staticmethod
     def _jobs_words(jobs, *, bare: bool = False) -> str:
-        """Format running jobs in parentheses, e.g. " (джоба Compile on Element 12 мин 5 с)", or
+        """Format running jobs in parentheses, e.g. " (джоба build-app 12 мин 5 с)", or
         return empty string if none. Set `bare=True` to omit the leading space and
         parentheses when embedding inside outer parentheses.
         """
@@ -4522,7 +4520,7 @@ class Closing:
     @staticmethod
     def _mr_pipeline_words(card: dict, jobs: str = "") -> str:
         """Format an MR pipeline for display: "175588 (MR !551, running)"; with jobs (running
-        jobs): "175588 (MR !551, running; job Compile on Element 12 min)".
+        jobs): "175588 (MR !551, running; job build-app 12 min)".
         """
         whose = f"MR !{card['merge-request']}, " if card.get("merge-request") else ""
         return f"{card.get('id')} ({whose}{card.get('status')}" + (f"; {jobs}" if jobs else "") + ")"

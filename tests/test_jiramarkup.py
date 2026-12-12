@@ -10,7 +10,7 @@ import pytest
 from devflowctl import brief, issueops, jira, jiramarkup, taskstart
 from devflowctl.httpjson import JsonApi
 from fixtures import (
-    CREATEMETA_MC,
+    CREATEMETA_APP,
     CREATED_ISSUE,
     EDITMETA_WITH_DOCUMENT,
     FULL_CONTOUR,
@@ -215,7 +215,7 @@ def test_issue_create_normalizes_markdown_and_checks_rendered_fields(tmp_path):
     expected = "h2. Раздел\n\nВызов {{PUT /upload/&#123;id&#125;}} и {{&#45;&#45;flag}}."
 
     dry_transport = RouteTransport().serve(
-        "issue/createmeta", lambda *_a: (200, json.dumps(CREATEMETA_MC).encode("utf-8"), {}),
+        "issue/createmeta", lambda *_a: (200, json.dumps(CREATEMETA_APP).encode("utf-8"), {}),
     )
     dry = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", description_file=str(md),
@@ -237,7 +237,7 @@ def test_issue_create_normalizes_markdown_and_checks_rendered_fields(tmp_path):
     }
     apply_transport = (
         RouteTransport()
-        .serve("issue/createmeta", lambda *_a: (200, json.dumps(CREATEMETA_MC).encode("utf-8"), {}))
+        .serve("issue/createmeta", lambda *_a: (200, json.dumps(CREATEMETA_APP).encode("utf-8"), {}))
         .add("POST", "/rest/api/2/issue", 201, CREATED_ISSUE)
         .add("GET", "/rest/api/2/issue/", 200, created_back)
     )
@@ -288,7 +288,7 @@ def test_issue_comment_and_comment_edit_normalize_and_check_rendered_body(tmp_pa
     body_file.write_text("Проверка `--flag` и `{id}`", encoding="utf-8")
     expected = "Проверка {{&#45;&#45;flag}} и {{&#123;id&#125;}}"
     stored_comment = {
-        "id": "147940",
+        "id": "50040",
         "body": expected,
         "renderedBody": "<p>Проверка <tt>&#45;&#45;flag</tt> и <tt>&#123;id&#125;</tt></p>",
         "author": {"name": "alice", "displayName": "Иванов Алексей"},
@@ -296,7 +296,7 @@ def test_issue_comment_and_comment_edit_normalize_and_check_rendered_body(tmp_pa
     }
     transport = (
         RouteTransport()
-        .add("GET", "/issue/WEB-35/comment/147940", 200, stored_comment)
+        .add("GET", "/issue/WEB-35/comment/50040", 200, stored_comment)
         .add("POST", "/issue/WEB-35/comment", 201, stored_comment)
         .add("GET", "/issue/WEB-35/comment", 200, {"comments": []})
         .add("GET", "/issue/WEB-35?", 200, ISSUE_NEW)

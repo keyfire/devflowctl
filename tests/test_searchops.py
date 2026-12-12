@@ -155,7 +155,7 @@ def test_mr_update_reviewer_dry_run_apply_and_verify():
         .add("GET", "/merge_requests/502", 200, mr_before)
     )
     dry = mrupdate.mr_update(
-        profile=CONTOUR, project="209", mr="502", reviewer="alice", client=gitlab_api(dry_transport)
+        profile=CONTOUR, project="4242", mr="502", reviewer="alice", client=gitlab_api(dry_transport)
     )
     assert dry["ok"] is True and dry["status"] == "planned"
     assert dry["reviewers"] == [{"id": 77, "username": "alice", "name": "Alice"}]
@@ -167,7 +167,7 @@ def test_mr_update_reviewer_dry_run_apply_and_verify():
     apply_transport.add("PUT", "/merge_requests/502", 200, mr_after)
     apply_transport.routes.append(["GET", "/merge_requests/502", [(200, mr_before), (200, mr_after)]])
     done = mrupdate.mr_update(
-        profile=CONTOUR, project="209", mr="502", reviewer="alice", apply=True, client=gitlab_api(apply_transport)
+        profile=CONTOUR, project="4242", mr="502", reviewer="alice", apply=True, client=gitlab_api(apply_transport)
     )
     assert done["ok"] is True and done["status"] == "updated" and done["verified"] is True
     sent = json.loads([c for c in apply_transport.calls if c["method"] == "PUT" and "/merge_requests/502" in c["url"]][0]["data"])
@@ -185,7 +185,7 @@ def test_mr_update_reviewer_detects_reread_mismatch():
         .add("GET", "/merge_requests/502", 200, mr_before)
     )
     res = mrupdate.mr_update(
-        profile=CONTOUR, project="209", mr="502", reviewer="alice", apply=True, client=gitlab_api(transport)
+        profile=CONTOUR, project="4242", mr="502", reviewer="alice", apply=True, client=gitlab_api(transport)
     )
     assert res["ok"] is False and res["status"] == "mismatch" and res["verified"] is False
 
@@ -209,7 +209,7 @@ def test_mr_create_with_reviewer_dry_run_and_apply(tmp_path):
         "feat/rev-test",
         profile=CONTOUR,
         repo=str(repo),
-        project="209",
+        project="4242",
         target="master",
         title="Новая ветка",
         reviewer="alice",
@@ -232,7 +232,7 @@ def test_mr_create_with_reviewer_dry_run_and_apply(tmp_path):
         "feat/rev-test",
         profile=CONTOUR,
         repo=str(repo),
-        project="209",
+        project="4242",
         target="master",
         title="Новая ветка",
         reviewer="alice",
@@ -284,7 +284,7 @@ def test_mr_merge_skip_ci_in_dry_run_and_apply(tmp_path):
         "feat/skip-test",
         profile=CONTOUR,
         repo=str(repo),
-        project="209",
+        project="4242",
         target="master",
         step="merge",
         merge=True,
@@ -311,7 +311,7 @@ def test_mr_merge_skip_ci_in_dry_run_and_apply(tmp_path):
         "feat/skip-test",
         profile=CONTOUR,
         repo=str(repo),
-        project="209",
+        project="4242",
         target="master",
         step="merge",
         merge=True,
@@ -435,8 +435,8 @@ def test_issue_get_and_issue_card_include_numeric_id():
 
 
 def test_confluence_build_cql_and_search_brief():
-    built = confluence.build_cql(title='Отчет "55"', text="path\\to", space="ACMEProduct")
-    assert built == 'type = "page" AND space = "ACMEProduct" AND title ~ "Отчет \\"55\\"" AND text ~ "path\\\\to"'
+    built = confluence.build_cql(title='Отчет "2.0"', text="path\\to", space="DOCS")
+    assert built == 'type = "page" AND space = "DOCS" AND title ~ "Отчет \\"2.0\\"" AND text ~ "path\\\\to"'
     with pytest.raises(ConfigError, match="не задан фильтр"):
         confluence.build_cql()
     with pytest.raises(ConfigError, match="не одновременно"):
@@ -452,28 +452,28 @@ def test_confluence_build_cql_and_search_brief():
             {
                 "id": "200055",
                 "type": "page",
-                "title": "Этап #55",
-                "space": {"key": "ACMEProduct"},
+                "title": "Релиз 2026.3",
+                "space": {"key": "DOCS"},
                 "version": {"number": 3},
                 "_links": {"webui": "/pages/viewpage.action?pageId=200055"},
             }
         ],
     }
     transport = RouteTransport().add("GET", "/rest/api/content/search", 200, payload)
-    report = searchops.confluence_search(title="Этап", space="ACMEProduct", client=conf_api(transport))
+    report = searchops.confluence_search(title="Релиз", space="DOCS", client=conf_api(transport))
     assert report["ok"] is True and report["total"] == 3 and report["shown"] == 1 and report["truncated"] is True
     assert report["results"] == [
         {
             "id": "200055",
-            "title": "Этап #55",
-            "space": "ACMEProduct",
+            "title": "Релиз 2026.3",
+            "space": "DOCS",
             "type": "page",
             "version": 3,
             "url": "https://wiki.example.com/pages/viewpage.action?pageId=200055",
         }
     ]
     text = brief.text(report, "confluence-search")
-    assert "показано 1 из 3" in text and "200055 [ACMEProduct] Этап #55 (v3)" in text
+    assert "показано 1 из 3" in text and "200055 [DOCS] Релиз 2026.3 (v3)" in text
     assert brief.confluence_search_answer(report, "confluence-search")["shown"] == 1
 
 
@@ -481,10 +481,10 @@ def test_confluence_get_view_requests_body_view_and_saves(tmp_path):
     html_view = "<h1>Диаграмма</h1><p><img src=\"diagram.svg\" /></p>" + ("x" * 1200)
     page_data = {
         "id": "200055",
-        "title": "Этап #55",
-        "space": {"key": "ACMEProduct"},
+        "title": "Релиз 2026.3",
+        "space": {"key": "DOCS"},
         "version": {"number": 3},
-        "ancestors": [{"id": "6389961"}],
+        "ancestors": [{"id": "200010"}],
         "body": {"view": {"value": html_view, "representation": "view"}},
         "_links": {"base": "https://wiki.example.com", "webui": "/pages/viewpage.action?pageId=200055"},
     }
@@ -521,7 +521,7 @@ def test_confluence_attach_download_single_all_and_path_traversal(tmp_path):
     page_payload = {
         "id": "150",
         "title": "Документ",
-        "space": {"key": "ACMEProduct"},
+        "space": {"key": "DOCS"},
         "version": {"number": 2},
         "_links": {"base": "https://wiki.example.com", "webui": "/pages/viewpage.action?pageId=150"},
     }
@@ -638,7 +638,7 @@ def test_download_page_attachments_catches_write_oserror_and_continues(tmp_path,
     page_payload = {
         "id": "150",
         "title": "Документ",
-        "space": {"key": "ACMEProduct"},
+        "space": {"key": "DOCS"},
         "version": {"number": 1},
         "_links": {"base": "https://wiki.example.com", "webui": "/pages/viewpage.action?pageId=150"},
     }
@@ -744,7 +744,7 @@ def test_merge_already_merged_skip_ci_skips_target_pipeline(tmp_path):
         "feat/merged-skip",
         profile=CONTOUR,
         repo=str(repo),
-        project="209",
+        project="4242",
         target="master",
         step="merge",
         merge=True,
@@ -809,7 +809,7 @@ def test_merge_draft_with_skip_ci_recomputes_message_after_undraft(tmp_path):
         "feat/draft-skip",
         profile=CONTOUR,
         repo=str(repo),
-        project="209",
+        project="4242",
         target="master",
         step="merge",
         merge=True,
@@ -897,7 +897,7 @@ def test_mr_update_title_and_reviewer_together():
         title="WEB-10 Новый",
         reviewer="alice",
         apply=True,
-        project="209",
+        project="4242",
         client=gitlab_api(transport),
     )
     assert res["ok"] is True and res["verified"] is True

@@ -188,8 +188,8 @@ def test_mr_comment_inline_and_fallback(tmp_path):
     res = mrdiscussions.mr_comment(
         mr="62",
         body="Поправить",
-        file=r"SM\src\Module.bsl",
-        old_path=r"SM\src\OldModule.bsl",
+        file=r"src\app\module.py",
+        old_path=r"src\app\old_module.py",
         line=42,
         apply=True,
         profile=CONTOUR,
@@ -204,8 +204,8 @@ def test_mr_comment_inline_and_fallback(tmp_path):
         "base_sha": "1111111base",
         "start_sha": "2222222start",
         "head_sha": "3333333head",
-        "old_path": "SM/src/OldModule.bsl",
-        "new_path": "SM/src/Module.bsl",
+        "old_path": "src/app/old_module.py",
+        "new_path": "src/app/module.py",
         "new_line": 42,
     }
 
@@ -223,7 +223,7 @@ def test_mr_comment_inline_and_fallback(tmp_path):
     fb = mrdiscussions.mr_comment(
         mr="62",
         body="Комментарий вне hunk",
-        file="SM/src/Module.bsl",
+        file="src/app/module.py",
         line=999,
         apply=True,
         profile=CONTOUR,
@@ -236,7 +236,7 @@ def test_mr_comment_inline_and_fallback(tmp_path):
     assert "line_code" in fb["fallback-reason"]
     assert "warning" in fb
     assert len(fb_posts) == 2
-    assert fb_posts[1]["body"].startswith("**`SM/src/Module.bsl:999`**\n\n")
+    assert fb_posts[1]["body"].startswith("**`src/app/module.py:999`**\n\n")
 
     # 3. HTTP 400 with --no-fallback -> refused without a second POST
     nf_posts = []
@@ -250,7 +250,7 @@ def test_mr_comment_inline_and_fallback(tmp_path):
     nf = mrdiscussions.mr_comment(
         mr="62",
         body="Комментарий",
-        file="SM/src/Module.bsl",
+        file="src/app/module.py",
         line=999,
         no_fallback=True,
         apply=True,

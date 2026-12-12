@@ -65,7 +65,7 @@ class Jira:
     # checks whether the issue is already closed.
     issue_fields: str = "summary,status,issuetype,assignee"
     # Fields mapped by semantic role rather than contour-specific name. Accepts either an ID
-    # ("customfield_10701") or a human-readable field name resolved via the server catalog; an
+    # ("customfield_10010") or a human-readable field name resolved via the server catalog; an
     # empty value disables the role and rejects its CLI argument.
     stage_field: str = ""
     document_field: str = ""
@@ -271,8 +271,8 @@ SECTIONS = {"jira": Jira, "gitlab": GitLab, "confluence": Confluence, "net": Net
 TOP_KEYS = ("name", "title")
 # Project settings table: `[projects.WEB]`, `[projects.APP]`, etc.
 PROJECTS_KEY = "projects"
-# Mapping of release stage to parent Confluence page for project documents (e.g., `[stages] "53"
-# = 200053`). Stages belong to the shared contour rather than a single project and change over
+# Mapping of release stage to parent Confluence page for project documents (e.g., `[stages] "1.0"
+# = "200100"`). Stages belong to the shared contour rather than a single project and change over
 # time, so they live in the profile.
 STAGES_KEY = "stages"
 

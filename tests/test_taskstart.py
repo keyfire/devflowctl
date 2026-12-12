@@ -27,10 +27,10 @@ from fixtures import (
     BUG_FIELDS,
     CONFLUENCE_USER,
     CONTOUR,
-    CREATEMETA_ESITE,
-    CREATEMETA_ESITE_BUG,
-    CREATEMETA_MC,
-    CREATEMETA_MC_BUG,
+    CREATEMETA_WEB,
+    CREATEMETA_WEB_BUG,
+    CREATEMETA_APP,
+    CREATEMETA_APP_BUG,
     CREATED_ISSUE,
     DOC_PAGE,
     DOC_PAGE_FOUND,
@@ -107,7 +107,7 @@ def test_ambiguous_type_name_stops_and_names_the_numbers():
     silent creation with the wrong type. Without an explicit type ID in the profile to
     disambiguate, creation must abort.
     """
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
     report = taskstart.issue_create(
         "Тема задачи",
         profile=CONTOUR,
@@ -127,7 +127,7 @@ def test_the_type_number_of_the_profile_settles_a_name_with_two_types():
     """The WEB profile specifies the target "Задача" ID (10001): when two types share the name,
     resolution uses the profile ID and records its source in the report.
     """
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
     report = taskstart.issue_create(
         "Тема задачи",
         profile=FULL_CONTOUR,
@@ -152,11 +152,11 @@ def test_a_screen_the_server_did_not_give_by_number_is_a_refusal():
     """The issue type list was fetched, but the create screen for the selected type ID is empty:
     creation must fail and report the ID.
     """
-    empty = {"projects": [{**CREATEMETA_ESITE["projects"][0], "issuetypes": []}]}
+    empty = {"projects": [{**CREATEMETA_WEB["projects"][0], "issuetypes": []}]}
     transport = (
         RouteTransport()
         .add("GET", "issuetypeIds=", 200, empty)
-        .serve("issue/createmeta", createmeta_server(CREATEMETA_ESITE))
+        .serve("issue/createmeta", createmeta_server(CREATEMETA_WEB))
     )
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="WEB", type_name="Ошибка",
@@ -171,7 +171,7 @@ def test_the_type_id_key_settles_a_name_with_two_types():
     """Ambiguous-name failure suggests --type-id; retrying with --type-id alongside the same --type
     must succeed.
     """
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
     report = taskstart.issue_create(
         "Тема задачи",
         profile=CONTOUR,
@@ -190,7 +190,7 @@ def test_a_type_id_that_contradicts_a_unique_name_is_refused():
     Previously the ID was not cross-checked for unique names, silently creating "Ошибка";
     now it must fail naming both types without creating an issue.
     """
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
     report = taskstart.issue_create(
         "Тема задачи",
         profile=CONTOUR,
@@ -207,7 +207,7 @@ def test_a_type_id_that_contradicts_a_unique_name_is_refused():
     # Negative control: a --type-id matching the named type succeeds.
     agreed = taskstart.issue_create(
         "Тема задачи", profile=CONTOUR, project="WEB", type_name="Ошибка", type_id="10603",
-        client=jira_api(jira_routes(CREATEMETA_ESITE)),
+        client=jira_api(jira_routes(CREATEMETA_WEB)),
     )
     assert agreed["ok"] is True and agreed["type"]["id"] == "10603"
 
@@ -216,7 +216,7 @@ def test_a_type_id_outside_the_namesakes_is_refused_not_replaced_by_the_profile(
     """Name "Задача" matches 10601 and 10001, while --type-id gives an ID absent from the project;
     it must not silently fall back to the profile ID 10001.
     """
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
     report = taskstart.issue_create(
         "Тема задачи",
         profile=FULL_CONTOUR,
@@ -233,7 +233,7 @@ def test_a_type_id_outside_the_namesakes_is_refused_not_replaced_by_the_profile(
 
 def test_type_number_from_the_profile_resolves_the_clash():
     """The WEB profile specifies the ID precisely because the type name is ambiguous."""
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
     report = taskstart.issue_create(
         "Тема задачи", profile=FULL_CONTOUR, project="WEB", client=jira_api(transport)
     )
@@ -255,7 +255,7 @@ def test_wrong_number_in_the_profile_says_where_it_came_from():
         source="тест",
     )
     report = taskstart.issue_create(
-        "Тема", profile=contour, project="WEB", client=jira_api(jira_routes(CREATEMETA_ESITE))
+        "Тема", profile=contour, project="WEB", client=jira_api(jira_routes(CREATEMETA_WEB))
     )
     assert report["ok"] is False
     assert "issue-type-id" in report["error"] and "99999" in report["error"]
@@ -271,7 +271,7 @@ def test_a_profile_section_with_a_name_and_another_number_is_refused():
         },
         source="тест",
     )
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
 
     report = taskstart.issue_create(
         "Тема", profile=contour, project="WEB", client=jira_api(transport)
@@ -285,7 +285,7 @@ def test_a_profile_section_with_a_name_and_another_number_is_refused():
 
 def test_an_explicit_type_overrides_a_profile_number_from_its_section():
     """An explicit --type does not have to match the default ID configured in the profile."""
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
 
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="WEB", type_name="Ошибка", client=jira_api(transport)
@@ -295,7 +295,7 @@ def test_an_explicit_type_overrides_a_profile_number_from_its_section():
 
 
 def test_unknown_type_name_lists_what_the_project_has():
-    transport = jira_routes(CREATEMETA_MC)
+    transport = jira_routes(CREATEMETA_APP)
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", type_name="Эпопея", client=jira_api(transport)
     )
@@ -308,7 +308,7 @@ def test_missing_type_asks_for_it_and_lists_names():
         {"name": "тест", "jira": {"base": "https://issues.example.com"}}, source="тест"
     )
     report = taskstart.issue_create(
-        "Тема", profile=contour, project="APP", client=jira_api(jira_routes(CREATEMETA_MC))
+        "Тема", profile=contour, project="APP", client=jira_api(jira_routes(CREATEMETA_APP))
     )
     assert report["ok"] is False and "--type" in report["error"]
 
@@ -319,9 +319,9 @@ def test_field_absent_from_the_create_screen_is_refused_not_dropped():
     Otherwise the issue would be created without a stage, and the user would only find out
     later.
     """
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
     report = taskstart.issue_create(
-        "Тема", profile=FULL_CONTOUR, project="WEB", stage="53", apply=True,
+        "Тема", profile=FULL_CONTOUR, project="WEB", stage="2026.1", apply=True,
         client=jira_api(transport),
     )
     assert report["ok"] is False
@@ -331,16 +331,16 @@ def test_field_absent_from_the_create_screen_is_refused_not_dropped():
 
 def test_stage_value_is_checked_against_the_allowed_list():
     """A checkbox field accepts any string - validate strictly against allowedValues."""
-    transport = jira_routes(CREATEMETA_MC)
+    transport = jira_routes(CREATEMETA_APP)
     with pytest.raises(ConfigError) as error:
         taskstart.issue_create(
             "Тема", profile=FULL_CONTOUR, project="APP", stage="99", client=jira_api(transport)
         )
-    assert "99" in str(error.value) and "53" in str(error.value)
+    assert "99" in str(error.value) and "2026.1" in str(error.value)
     # Negative control: a valid value succeeds.
     report = taskstart.issue_create(
-        "Тема", profile=FULL_CONTOUR, project="APP", stage="53",
-        client=jira_api(jira_routes(CREATEMETA_MC)),
+        "Тема", profile=FULL_CONTOUR, project="APP", stage="2026.1",
+        client=jira_api(jira_routes(CREATEMETA_APP)),
     )
     assert report["ok"] is True and report["role-fields"]["stage"]["id"] == STAGE_FIELD
 
@@ -353,14 +353,14 @@ def test_role_without_a_field_in_the_profile_names_the_key():
     )
     with pytest.raises(ConfigError) as error:
         taskstart.issue_create(
-            "Тема", profile=contour, project="APP", stage="53",
-            client=jira_api(jira_routes(CREATEMETA_MC)),
+            "Тема", profile=contour, project="APP", stage="2026.1",
+            client=jira_api(jira_routes(CREATEMETA_APP)),
         )
     assert "stage-field" in str(error.value)
 
 
 def test_dry_run_changes_nothing():
-    transport = jira_routes(CREATEMETA_MC)
+    transport = jira_routes(CREATEMETA_APP)
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", estimate=2.5, client=jira_api(transport)
     )
@@ -373,7 +373,7 @@ def test_dry_run_report_is_saved_to_the_out_file(tmp_path):
     distinguished by the report's mode field.
     """
     saved = tmp_path / "report.json"
-    transport = jira_routes(CREATEMETA_MC)
+    transport = jira_routes(CREATEMETA_APP)
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", out=str(saved), client=jira_api(transport)
     )
@@ -387,7 +387,7 @@ def test_refusal_report_is_saved_to_the_out_file_too(tmp_path):
     it stopped.
     """
     saved = tmp_path / "report.json"
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
     report = taskstart.issue_create(
         "Тема",
         profile=CONTOUR,
@@ -407,13 +407,13 @@ def test_apply_creates_the_issue_and_verifies_by_reading_it_back():
         "fields": {
             "summary": "Тема",
             "issuetype": {"name": "Задача", "id": "10001"},
-            STAGE_FIELD: [{"value": "53"}],
+            STAGE_FIELD: [{"value": "2026.1"}],
             ESTIMATE_FIELD: 2.5,
         },
     }
-    transport = jira_routes(CREATEMETA_MC, issue=created_back, created=CREATED_ISSUE)
+    transport = jira_routes(CREATEMETA_APP, issue=created_back, created=CREATED_ISSUE)
     report = taskstart.issue_create(
-        "Тема", profile=FULL_CONTOUR, project="APP", stage="53", estimate=2.5, apply=True,
+        "Тема", profile=FULL_CONTOUR, project="APP", stage="2026.1", estimate=2.5, apply=True,
         client=jira_api(transport),
     )
     assert report["ok"] is True and report["verified"] is True
@@ -422,7 +422,7 @@ def test_apply_creates_the_issue_and_verifies_by_reading_it_back():
     assert report["url"] == "https://issues.example.com/browse/WEB-35"
     # The value was sent in the shape dictated by the field schema: a list for checkboxes.
     sent = [call for call in transport.calls if call["method"] == "POST"][0]["data"]
-    assert b'"value": "53"' in sent
+    assert b'"value": "2026.1"' in sent
 
 
 def test_silently_dropped_field_is_caught_by_the_read_back():
@@ -433,9 +433,9 @@ def test_silently_dropped_field_is_caught_by_the_read_back():
         "key": "WEB-35",
         "fields": {"summary": "Тема", "issuetype": {"name": "Задача", "id": "10001"}},
     }
-    transport = jira_routes(CREATEMETA_MC, issue=without_stage, created=CREATED_ISSUE)
+    transport = jira_routes(CREATEMETA_APP, issue=without_stage, created=CREATED_ISSUE)
     report = taskstart.issue_create(
-        "Тема", profile=FULL_CONTOUR, project="APP", stage="53", apply=True,
+        "Тема", profile=FULL_CONTOUR, project="APP", stage="2026.1", apply=True,
         client=jira_api(transport),
     )
     assert report["ok"] is False and report["verified"] is False
@@ -446,7 +446,7 @@ def test_silently_dropped_field_is_caught_by_the_read_back():
 
 def test_required_author_is_filled_with_the_running_user():
     """Reporter is required on WEB and APP screens; otherwise Jira returns 400 after submission."""
-    transport = jira_routes(CREATEMETA_ESITE, issue=ISSUE_NEW, created=CREATED_ISSUE)
+    transport = jira_routes(CREATEMETA_WEB, issue=ISSUE_NEW, created=CREATED_ISSUE)
     report = taskstart.issue_create(
         ISSUE_NEW["fields"]["summary"],
         profile=FULL_CONTOUR,
@@ -466,7 +466,7 @@ def test_required_field_the_tool_cannot_fill_stops_before_sending():
     meta = {
         "projects": [
             {
-                "id": "11202",
+                "id": "10200",
                 "key": "WEB",
                 "name": "Сайт",
                 "issuetypes": [
@@ -496,8 +496,8 @@ def test_required_field_the_tool_cannot_fill_stops_before_sending():
 
 def test_value_form_follows_the_field_schema():
     """The server schema determines the value shape, not the field name."""
-    assert jira.field_value({"schema": {"type": "array", "items": "option"}}, "53") == [{"value": "53"}]
-    assert jira.field_value({"schema": {"type": "option"}}, "53") == {"value": "53"}
+    assert jira.field_value({"schema": {"type": "array", "items": "option"}}, "2026.1") == [{"value": "2026.1"}]
+    assert jira.field_value({"schema": {"type": "option"}}, "2026.1") == {"value": "2026.1"}
     assert jira.field_value({"schema": {"type": "number"}}, "2.5") == 2.5
     assert jira.field_value({"schema": {"type": "string"}}, " ссылка ") == "ссылка"
     # Versions and components are objects, and Jira identifies them by name rather than a bare
@@ -534,7 +534,7 @@ def test_screen_field_is_set_by_its_name_and_goes_into_the_body():
             VERSIONS_FIELD: [{"name": "1.1.57"}],
         },
     }
-    transport = jira_routes(CREATEMETA_MC_BUG, issue=created_back, created=CREATED_ISSUE)
+    transport = jira_routes(CREATEMETA_APP_BUG, issue=created_back, created=CREATED_ISSUE)
     report = taskstart.issue_create(
         "Тема",
         profile=FULL_CONTOUR,
@@ -560,7 +560,7 @@ def test_screen_field_is_accepted_by_its_identifier_too():
         project="APP",
         type_name="Ошибка",
         field_pairs="versions=1.1.57",
-        client=jira_api(jira_routes(CREATEMETA_MC_BUG)),
+        client=jira_api(jira_routes(CREATEMETA_APP_BUG)),
     )
     assert report["ok"] is True and report["status"] == "planned"
     assert report["screen-fields"][0]["id"] == VERSIONS_FIELD
@@ -570,7 +570,7 @@ def test_the_same_field_named_twice_gives_two_values():
     """The CLI definition does not accept repeatable options - repeating the field name replaces
     them.
     """
-    transport = jira_routes(CREATEMETA_MC_BUG)
+    transport = jira_routes(CREATEMETA_APP_BUG)
     report = taskstart.issue_create(
         "Тема",
         profile=FULL_CONTOUR,
@@ -585,7 +585,7 @@ def test_the_same_field_named_twice_gives_two_values():
 
 def test_unknown_field_name_lists_what_the_screen_has():
     """Catch typos in field names upfront instead of hitting a 400 after submission."""
-    transport = jira_routes(CREATEMETA_MC_BUG)
+    transport = jira_routes(CREATEMETA_APP_BUG)
     with pytest.raises(ConfigError) as error:
         taskstart.issue_create(
             "Тема",
@@ -612,7 +612,7 @@ def test_field_that_exists_on_the_server_but_not_on_the_screen_says_so():
             project="WEB",
             field_pairs="Проектный документ=https://wiki.example.com/pages/1",
             apply=True,
-            client=jira_api(jira_routes(CREATEMETA_ESITE)),
+            client=jira_api(jira_routes(CREATEMETA_WEB)),
         )
     assert "администратор Jira" in str(error.value)
     assert DOCUMENT_FIELD in str(error.value)
@@ -620,7 +620,7 @@ def test_field_that_exists_on_the_server_but_not_on_the_screen_says_so():
 
 def test_value_of_a_screen_field_is_checked_against_the_allowed_list():
     """Reject a misspelled version before submission and list the values the server accepts."""
-    transport = jira_routes(CREATEMETA_MC_BUG)
+    transport = jira_routes(CREATEMETA_APP_BUG)
     with pytest.raises(ConfigError) as error:
         taskstart.issue_create(
             "Тема",
@@ -675,7 +675,7 @@ def test_required_screen_field_is_named_with_its_allowed_values():
 def test_without_the_new_option_the_request_is_the_same():
     """Negative control: without --fields, nothing extra appears in the request body."""
     plain = {"key": "APP-18200", "fields": {"summary": "Тема", "issuetype": {"name": "Ошибка"}}}
-    transport = jira_routes(CREATEMETA_MC_BUG, issue=plain, created=CREATED_ISSUE)
+    transport = jira_routes(CREATEMETA_APP_BUG, issue=plain, created=CREATED_ISSUE)
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", type_name="Ошибка", apply=True,
         client=jira_api(transport),
@@ -692,7 +692,7 @@ def test_the_refusal_of_the_server_offers_a_ready_option():
     a version fails on submit.
     """
     denial = {"errorMessages": [], "errors": {VERSIONS_FIELD: "Необходимо указать версию, в которой обнаружена ошибка"}}
-    transport = jira_routes(CREATEMETA_MC_BUG)
+    transport = jira_routes(CREATEMETA_APP_BUG)
     transport.add("POST", "/rest/api/2/issue", 400, denial)
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", type_name="Ошибка", apply=True,
@@ -716,7 +716,7 @@ def test_field_is_resolved_by_name_or_by_identifier():
 # -- required fields hidden by the screen ----------------------------------------
 
 
-def _mc_with_validator():
+def _app_with_validator():
     """Contour where APP bugs carry a validator requirement: versions is required."""
     return profiles.parse(
         {
@@ -733,9 +733,9 @@ def test_a_validator_requirement_from_the_profile_is_named_in_the_dry_run():
     With the requirement recorded in the profile, dry run reports the field and its allowed
     values upfront.
     """
-    transport = jira_routes(CREATEMETA_MC_BUG)
+    transport = jira_routes(CREATEMETA_APP_BUG)
     report = taskstart.issue_create(
-        "Тема", profile=_mc_with_validator(), project="APP", type_name="Ошибка",
+        "Тема", profile=_app_with_validator(), project="APP", type_name="Ошибка",
         client=jira_api(transport),
     )
     assert report["ok"] is False
@@ -746,8 +746,8 @@ def test_a_validator_requirement_from_the_profile_is_named_in_the_dry_run():
     # Providing the field clears the error, and the report lists required fields with their
     # sources.
     passed = taskstart.issue_create(
-        "Тема", profile=_mc_with_validator(), project="APP", type_name="Ошибка",
-        field_pairs="Затронуты версии=1.1.57", client=jira_api(jira_routes(CREATEMETA_MC_BUG)),
+        "Тема", profile=_app_with_validator(), project="APP", type_name="Ошибка",
+        field_pairs="Затронуты версии=1.1.57", client=jira_api(jira_routes(CREATEMETA_APP_BUG)),
     )
     assert passed["ok"] is True and passed["status"] == "planned"
     by_id = {item["id"]: item for item in passed["required"]}
@@ -755,20 +755,20 @@ def test_a_validator_requirement_from_the_profile_is_named_in_the_dry_run():
     assert by_id["summary"]["source"] == "экран создания"
 
 
-def _esite_of_the_default_profile():
+def _web_of_the_default_profile():
     packaged = process.synthetic_contour()
     return dataclasses.replace(CONTOUR, projects={"WEB": packaged.projects["WEB"]})
 
 
-def test_the_dry_run_names_the_versions_an_esite_bug_needs_by_the_default_profile():
+def test_the_dry_run_names_the_versions_a_web_bug_needs_by_the_default_profile():
     """Dry run of issue-create for a WEB bug passed, while --apply failed with HTTP 400.
     The create screen for "Bug" (ID 1) reports "Affects Versions" as optional, so
     the built-in profile records this requirement and dry run surfaces the field upfront
     with live project versions.
     """
-    transport = jira_routes(CREATEMETA_ESITE_BUG)
+    transport = jira_routes(CREATEMETA_WEB_BUG)
     report = taskstart.issue_create(
-        "Тема", profile=_esite_of_the_default_profile(), project="WEB", type_name="Ошибка",
+        "Тема", profile=_web_of_the_default_profile(), project="WEB", type_name="Ошибка",
         client=jira_api(transport),
     )
     assert report["ok"] is False
@@ -779,8 +779,8 @@ def test_the_dry_run_names_the_versions_an_esite_bug_needs_by_the_default_profil
     assert "Затронуты версии" in report["error"] and "--fields" in report["error"]
     assert transport.made("POST", "/rest/api/2/issue") is False
     passed = taskstart.issue_create(
-        "Тема", profile=_esite_of_the_default_profile(), project="WEB", type_name="Ошибка",
-        field_pairs="Затронуты версии=1.0.3-7", client=jira_api(jira_routes(CREATEMETA_ESITE_BUG)),
+        "Тема", profile=_web_of_the_default_profile(), project="WEB", type_name="Ошибка",
+        field_pairs="Затронуты версии=1.0.3-7", client=jira_api(jira_routes(CREATEMETA_WEB_BUG)),
     )
     assert passed["ok"] is True and passed["status"] == "planned"
     assert passed["type"] == {"id": "1", "name": "Ошибка", "subtask": False}
@@ -793,7 +793,7 @@ def test_the_create_screen_is_asked_for_the_wanted_type_only():
     Match the name against the fieldless issue-type list, then fetch fields by ID: filtering
     by name collapses duplicate type names into one (see createmeta_server).
     """
-    transport = jira_routes(CREATEMETA_MC_BUG)
+    transport = jira_routes(CREATEMETA_APP_BUG)
     taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", type_name="Ошибка", client=jira_api(transport)
     )
@@ -809,7 +809,7 @@ def test_the_create_screen_is_asked_for_the_wanted_type_only():
     assert screen["expand"] == ["projects.issuetypes.fields"]
     # When the type ID comes from the profile (WEB), fetch its screen directly without listing
     # types.
-    transport = jira_routes(CREATEMETA_ESITE)
+    transport = jira_routes(CREATEMETA_WEB)
     taskstart.issue_create("Тема", profile=FULL_CONTOUR, project="WEB", client=jira_api(transport))
     urls = [call["url"] for call in transport.calls if "createmeta" in call["url"]]
     assert len(urls) == 1
@@ -820,7 +820,7 @@ def test_the_type_name_is_matched_regardless_of_case():
     """Jira's type-name filter is case-sensitive, whereas CLI input is not: match the name
     case-insensitively against the project's full issue-type list.
     """
-    transport = jira_routes(CREATEMETA_MC_BUG)
+    transport = jira_routes(CREATEMETA_APP_BUG)
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", type_name="ошибка", client=jira_api(transport)
     )
@@ -828,7 +828,7 @@ def test_the_type_name_is_matched_regardless_of_case():
     # Negative control: missing issue type fails and lists available names.
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", type_name="Эпопея",
-        client=jira_api(jira_routes(CREATEMETA_MC_BUG)),
+        client=jira_api(jira_routes(CREATEMETA_APP_BUG)),
     )
     assert report["ok"] is False and "Ошибка" in report["error"]
 
@@ -907,14 +907,14 @@ def test_the_assignee_field_has_one_shape_in_both_commands():
     screen = {
         "projects": [
             {
-                **CREATEMETA_ESITE["projects"][0],
+                **CREATEMETA_WEB["projects"][0],
                 "issuetypes": [
                     {
-                        **CREATEMETA_ESITE["projects"][0]["issuetypes"][2],
+                        **CREATEMETA_WEB["projects"][0]["issuetypes"][2],
                         "id": "10001",
                         "name": "Задача",
                         "fields": {
-                            **CREATEMETA_ESITE["projects"][0]["issuetypes"][2]["fields"],
+                            **CREATEMETA_WEB["projects"][0]["issuetypes"][2]["fields"],
                             "assignee": ASSIGNEE_META,
                         },
                     }
@@ -960,10 +960,10 @@ def test_create_puts_the_assignee_on_the_screen_when_the_screen_has_it():
     meta = {
         "projects": [
             {
-                **CREATEMETA_ESITE["projects"][0],
+                **CREATEMETA_WEB["projects"][0],
                 "issuetypes": [
                     {"id": "10001", "name": "Задача", "subtask": False,
-                     "fields": {**CREATEMETA_ESITE["projects"][0]["issuetypes"][2]["fields"], "assignee": ASSIGNEE_META}}
+                     "fields": {**CREATEMETA_WEB["projects"][0]["issuetypes"][2]["fields"], "assignee": ASSIGNEE_META}}
                 ],
             }
         ]
@@ -987,7 +987,7 @@ def test_create_assigns_after_creation_when_the_screen_lacks_the_field():
     created_back = _assigned(
         {"key": "WEB-35", "fields": {"summary": "Тема", "issuetype": {"name": "Ошибка", "id": "1"}}}
     )
-    transport = jira_routes(CREATEMETA_MC_BUG, issue=created_back, created=CREATED_ISSUE)
+    transport = jira_routes(CREATEMETA_APP_BUG, issue=created_back, created=CREATED_ISSUE)
     transport.add("PUT", "/assignee", 204, None)
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", type_name="Ошибка", assignee="alice",
@@ -1003,7 +1003,7 @@ def test_create_assigns_after_creation_when_the_screen_lacks_the_field():
 
 
 def test_create_dry_run_says_how_the_assignee_will_be_set():
-    transport = jira_routes(CREATEMETA_MC_BUG)
+    transport = jira_routes(CREATEMETA_APP_BUG)
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", type_name="Ошибка", assignee="alice",
         client=jira_api(transport),
@@ -1017,7 +1017,7 @@ def test_create_dry_run_says_how_the_assignee_will_be_set():
 def test_an_assignee_refused_after_creation_keeps_the_created_key():
     """The issue is already created - keep its key in the report alongside the failure."""
     denial = {"errorMessages": [], "errors": {"assignee": "User 'nobody' does not exist."}}
-    transport = jira_routes(CREATEMETA_MC_BUG, issue=ISSUE_NEW, created=CREATED_ISSUE)
+    transport = jira_routes(CREATEMETA_APP_BUG, issue=ISSUE_NEW, created=CREATED_ISSUE)
     transport.add("PUT", "/assignee", 400, denial)
     report = taskstart.issue_create(
         "Тема", profile=FULL_CONTOUR, project="APP", type_name="Ошибка", assignee="nobody",
@@ -1072,7 +1072,7 @@ def test_parent_comes_from_the_stage_table_of_the_profile():
     """WEB stage comes from the profile: the stage field is not on project screens."""
     report = doc_new(doc_routes())
     assert report["ok"] is True
-    assert report["stage"] == "53" and report["parent"] == "200053"
+    assert report["stage"] == "2026.1" and report["parent"] == "200053"
     assert "профиль" in report["stage-source"]
     assert report["title"] == "WEB-35 Переключатель языка в шапке сайта"
     assert report["page-status"] == "planned"
@@ -1081,9 +1081,9 @@ def test_parent_comes_from_the_stage_table_of_the_profile():
 def test_stage_of_the_issue_wins_over_the_profile():
     """When the issue's stage field is populated, use it instead of the default."""
     report = doc_new(doc_routes(issue=ISSUE_WITH_STAGE))
-    assert report["stage"] == "54" and report["parent"] == "141899999"
+    assert report["stage"] == "2026.2" and report["parent"] == "200200"
     assert report["stage-source"] == "поле задачи \"Этап релиза\""
-    assert report["stage-candidates"] == [{"value": "54", "closed": None}]
+    assert report["stage-candidates"] == [{"value": "2026.2", "closed": None}]
 
 
 def test_the_last_open_stage_of_a_long_lived_issue_is_taken():
@@ -1094,12 +1094,12 @@ def test_the_last_open_stage_of_a_long_lived_issue_is_taken():
     """
     report = doc_new(doc_routes(issue=ISSUE_LONG_LIVED))
     assert report["ok"] is True
-    assert report["stage"] == "54" and report["parent"] == "141899999"
+    assert report["stage"] == "2026.2" and report["parent"] == "200200"
     assert report["stage-source"] == (
         "поле задачи \"Этап релиза\": последний незакрытый из 7"
     )
     candidates = report["stage-candidates"]
-    assert [item["value"] for item in candidates] == ["40", "41", "45", "46", "51", "53", "54"]
+    assert [item["value"] for item in candidates] == ["2024.3", "2024.4", "2025.1", "2025.2", "2025.3", "2026.1", "2026.2"]
     assert [item["closed"] for item in candidates] == [True] * 5 + [False, False]
 
 
@@ -1108,36 +1108,36 @@ def test_released_and_archived_versions_count_as_closed():
     not last.
     """
     versions = [
-        {"id": "1", "name": "53", "released": False, "archived": False},
-        {"id": "2", "name": "54", "released": True, "archived": False},
+        {"id": "1", "name": "2026.1", "released": False, "archived": False},
+        {"id": "2", "name": "2026.2", "released": True, "archived": False},
     ]
     issue = {**ISSUE_NEW, "fields": {**ISSUE_NEW["fields"], STAGE_FIELD: versions}}
     report = doc_new(doc_routes(issue=issue))
-    assert report["stage"] == "53" and report["parent"] == "200053"
+    assert report["stage"] == "2026.1" and report["parent"] == "200053"
     assert "последний незакрытый из 2" in report["stage-source"]
     assert report["stage-candidates"] == [
-        {"value": "53", "closed": False},
-        {"value": "54", "closed": True},
+        {"value": "2026.1", "closed": False},
+        {"value": "2026.2", "closed": True},
     ]
-    archived = [{"id": "1", "name": "53", "released": False, "archived": True}, versions[0]]
+    archived = [{"id": "1", "name": "2026.1", "released": False, "archived": True}, versions[0]]
     issue = {**ISSUE_NEW, "fields": {**ISSUE_NEW["fields"], STAGE_FIELD: archived}}
     assert doc_new(doc_routes(issue=issue))["stage-candidates"][0]["closed"] is True
 
 
 def test_when_every_stage_is_closed_the_last_one_is_taken():
-    options = [{"value": "53", "disabled": True}, {"value": "54", "disabled": True}]
+    options = [{"value": "2026.1", "disabled": True}, {"value": "2026.2", "disabled": True}]
     issue = {**ISSUE_NEW, "fields": {**ISSUE_NEW["fields"], STAGE_FIELD: options}}
     report = doc_new(doc_routes(issue=issue))
-    assert report["stage"] == "54" and report["parent"] == "141899999"
+    assert report["stage"] == "2026.2" and report["parent"] == "200200"
     assert "последний из 2 (все закрыты)" in report["stage-source"]
 
 
 def test_values_without_a_closed_flag_take_the_last_one():
     """Options without a closed flag (plain checkbox set) pick the last item in the list."""
-    options = [{"value": "53"}, {"value": "54"}]
+    options = [{"value": "2026.1"}, {"value": "2026.2"}]
     issue = {**ISSUE_NEW, "fields": {**ISSUE_NEW["fields"], STAGE_FIELD: options}}
     report = doc_new(doc_routes(issue=issue))
-    assert report["stage"] == "54" and report["parent"] == "141899999"
+    assert report["stage"] == "2026.2" and report["parent"] == "200200"
     assert "последний из 2" in report["stage-source"]
     assert [item["closed"] for item in report["stage-candidates"]] == [None, None]
 
@@ -1371,7 +1371,7 @@ def test_prepared_file_is_published_and_verified(tmp_path):
     transport = doc_routes(created=DOC_PAGE)
     report = doc_new(transport, file=str(source), apply=True)
     assert report["ok"] is True
-    assert report["page-status"] == "ok" and report["page"]["id"] == "141880700"
+    assert report["page-status"] == "ok" and report["page"]["id"] == "200700"
     assert report["document"]["kind"] == "file"
     assert report["link"]["status"] == "ok" and report["link"]["url"] == DOC_URL
     # Verify the link by re-reading the issue, not from the PUT status code.
@@ -1432,8 +1432,8 @@ def test_relative_address_is_never_written_into_the_issue():
         FULL_CONTOUR,
         issue="WEB-35",
         issue_data=ISSUE_NEW,
-        page={"url": "/pages/viewpage.action?pageId=141880700"},
-        page_id="141880700",
+        page={"url": "/pages/viewpage.action?pageId=200700"},
+        page_id="200700",
         link=True,
         apply=True,
         force=False,
@@ -2239,7 +2239,7 @@ def test_edit_fields_missing_field_on_server_lists_edit_screen_and_server_note()
     error explains this and lists available edit-screen fields.
     """
     editmeta = {"fields": {
-        "customfield_10702": {
+        "customfield_10072": {
             "name": "Плановые трудозатраты, дни",
             "schema": {"type": "number"},
             "operations": ["set"],
@@ -2248,7 +2248,7 @@ def test_edit_fields_missing_field_on_server_lists_edit_screen_and_server_note()
     }}
     catalog = [
         {"id": "timetracking", "name": "Отслеживание времени"},
-        {"id": "customfield_10702", "name": "Плановые трудозатраты, дни"},
+        {"id": "customfield_10072", "name": "Плановые трудозатраты, дни"},
     ]
     transport = _update_routes(ISSUE_NEW, editmeta=editmeta).add(
         "GET", "/rest/api/2/field", 200, catalog
@@ -2263,7 +2263,7 @@ def test_edit_fields_missing_field_on_server_lists_edit_screen_and_server_note()
     assert 'на сервере это "Отслеживание времени" (timetracking)' in msg
     assert "администратор Jira" in msg
     assert "доступные поля экрана:" in msg
-    assert '"Плановые трудозатраты, дни" (customfield_10702)' in msg
+    assert '"Плановые трудозатраты, дни" (customfield_10072)' in msg
     assert '"Тема" (summary)' in msg
     assert not transport.made("PUT", "/issue/")
 
@@ -2273,7 +2273,7 @@ def test_edit_fields_typo_suggests_close_matches_and_lists_screen_fields():
     lists all fields on the screen.
     """
     editmeta = {"fields": {
-        "customfield_10702": {
+        "customfield_10072": {
             "name": "Плановые трудозатраты, дни",
             "schema": {"type": "number"},
             "operations": ["set"],
@@ -2294,7 +2294,7 @@ def test_edit_fields_typo_suggests_close_matches_and_lists_screen_fields():
             profile=FULL_CONTOUR, client=jira_api(transport),
         )
     msg = str(typo_name.value)
-    assert 'возможно, имелось в виду: "Плановые трудозатраты, дни" (customfield_10702)' in msg
+    assert 'возможно, имелось в виду: "Плановые трудозатраты, дни" (customfield_10072)' in msg
     assert "доступные поля экрана:" in msg
     assert '"Проектный документ" (customfield_10703)' in msg
 
@@ -2304,7 +2304,7 @@ def test_edit_fields_typo_suggests_close_matches_and_lists_screen_fields():
             profile=FULL_CONTOUR, client=jira_api(transport),
         )
     assert "возможно, имелось в виду:" in str(typo_id.value)
-    assert "customfield_10702" in str(typo_id.value)
+    assert "customfield_10072" in str(typo_id.value)
 
 
 def test_edit_fields_empty_screen_gives_clear_message():
@@ -2313,11 +2313,11 @@ def test_edit_fields_empty_screen_gives_clear_message():
     )
     with pytest.raises(ConfigError) as exc_info:
         taskstart.issue_update(
-            "WEB-35", fields="customfield_10702=5", apply=False,
+            "WEB-35", fields="customfield_10072=5", apply=False,
             profile=FULL_CONTOUR, client=jira_api(transport),
         )
     msg = str(exc_info.value)
-    assert 'на экране редактирования задачи WEB-35 нет поля "customfield_10702"' in msg
+    assert 'на экране редактирования задачи WEB-35 нет поля "customfield_10072"' in msg
     assert "нет доступных полей" in msg
 
 
@@ -2402,13 +2402,13 @@ CHOSEN_BY_THE_PROCESS = {
 }
 
 
-def esite_of_the_packaged_profile(**values):
-    esite = process.synthetic_contour().projects["WEB"]
+def web_of_the_packaged_profile(**values):
+    web_proj = process.synthetic_contour().projects["WEB"]
     if values:
-        flow = esite.workflow["Standard Workflow"]
-        flows = {**esite.workflow, flow.name: dataclasses.replace(flow, values=values)}
-        esite = dataclasses.replace(esite, workflow=flows)
-    return dataclasses.replace(FULL_CONTOUR, projects={**FULL_CONTOUR.projects, "WEB": esite})
+        flow = web_proj.workflow["Standard Workflow"]
+        flows = {**web_proj.workflow, flow.name: dataclasses.replace(flow, values=values)}
+        web_proj = dataclasses.replace(web_proj, workflow=flows)
+    return dataclasses.replace(FULL_CONTOUR, projects={**FULL_CONTOUR.projects, "WEB": web_proj})
 
 
 def in_production():
@@ -2420,7 +2420,7 @@ def test_update_resolution_by_a_shared_name_takes_the_number_of_the_task_process
     stub = process.ProcessJira(in_production())
 
     report = taskstart.issue_update(
-        "WEB-400", profile=esite_of_the_packaged_profile(), status="На закрытие",
+        "WEB-400", profile=web_of_the_packaged_profile(), status="На закрытие",
         resolution="Готово", client=jira_api(stub),
     )
 
@@ -2438,7 +2438,7 @@ def test_update_sends_the_resolution_the_process_chose_and_reads_it_back():
     stub = process.ProcessJira(in_production())
 
     report = taskstart.issue_update(
-        "WEB-400", profile=esite_of_the_packaged_profile(), transition="Успешно запущена",
+        "WEB-400", profile=web_of_the_packaged_profile(), transition="Успешно запущена",
         resolution="готово", apply=True, client=jira_api(stub),
     )
 
@@ -2469,7 +2469,7 @@ def test_update_resolution_takes_the_single_one_the_transition_screen_offers():
     transport = _update_routes(before, transitions=screen)
 
     report = taskstart.issue_update(
-        "WEB-35", profile=esite_of_the_packaged_profile(), status="На закрытие",
+        "WEB-35", profile=web_of_the_packaged_profile(), status="На закрытие",
         resolution="Готово", client=jira_api(transport),
     )
 
@@ -2481,7 +2481,7 @@ def test_update_resolution_the_process_value_cannot_tell_apart_is_refused_with_t
     stub = process.ProcessJira(in_production())
 
     report = taskstart.issue_update(
-        "WEB-400", profile=esite_of_the_packaged_profile(resolution="3"), status="На закрытие",
+        "WEB-400", profile=web_of_the_packaged_profile(resolution="3"), status="На закрытие",
         resolution="Готово", client=jira_api(stub),
     )
 
@@ -2498,7 +2498,7 @@ def test_update_resolution_without_a_value_in_the_process_says_where_it_would_go
     stub = process.ProcessJira(in_production())
 
     report = taskstart.issue_update(
-        "WEB-400", profile=esite_of_the_packaged_profile(**{"Автотесты": "Нет"}),
+        "WEB-400", profile=web_of_the_packaged_profile(**{"Автотесты": "Нет"}),
         status="На закрытие", resolution="Готово", client=jira_api(stub),
     )
 
@@ -2636,16 +2636,16 @@ def test_issue_get_returns_non_empty_custom_fields_with_names():
         **ISSUE_FULL,
         "fields": {
             **ISSUE_FULL["fields"],
-            "customfield_10702": 5.0,
-            "customfield_10102": {"value": "Портал Acme", "id": "123"},
-            "customfield_10701": [{"value": "54", "disabled": False}],
+            "customfield_10072": 5.0,
+            "customfield_10021": {"value": "Портал Acme", "id": "123"},
+            "customfield_10071": [{"value": "2026.2", "disabled": False}],
             "customfield_10999": None,
             "customfield_10998": "",
         },
         "names": {
-            "customfield_10702": "Плановые трудозатраты, дни",
-            "customfield_10102": "Команда",
-            "customfield_10701": "Этап релиза",
+            "customfield_10072": "Плановые трудозатраты, дни",
+            "customfield_10021": "Команда",
+            "customfield_10071": "Этап релиза",
             "customfield_10999": "Пустое поле",
         },
     }
@@ -2653,9 +2653,9 @@ def test_issue_get_returns_non_empty_custom_fields_with_names():
     report = taskstart.issue_get("WEB-236", client=jira_api(transport))
     assert report["ok"] is True
     assert report["custom-fields"] == {
-        "customfield_10102": {"name": "Команда", "value": "Портал Acme"},
-        "customfield_10701": {"name": "Этап релиза", "value": ["54"]},
-        "customfield_10702": {"name": "Плановые трудозатраты, дни", "value": 5.0},
+        "customfield_10021": {"name": "Команда", "value": "Портал Acme"},
+        "customfield_10071": {"name": "Этап релиза", "value": ["2026.2"]},
+        "customfield_10072": {"name": "Плановые трудозатраты, дни", "value": 5.0},
     }
 
 
@@ -2671,7 +2671,7 @@ def test_issue_get_omits_empty_custom_fields_unless_explicitly_requested():
 def test_issue_get_editmeta_flag_reads_compact_edit_screen_and_tolerates_failure():
     editmeta_payload = {
         "fields": {
-            "customfield_10702": {
+            "customfield_10072": {
                 "name": "Плановые трудозатраты, дни",
                 "required": False,
                 "operations": ["set"],
@@ -2706,7 +2706,7 @@ def test_issue_get_editmeta_flag_reads_compact_edit_screen_and_tolerates_failure
             "allowed-count": 1,
         },
         {
-            "id": "customfield_10702",
+            "id": "customfield_10072",
             "name": "Плановые трудозатраты, дни",
             "required": False,
             "settable": True,
@@ -2744,13 +2744,13 @@ def test_issue_get_editmeta_flag_reads_compact_edit_screen_and_tolerates_failure
 
 COMMENT_TEXT = "Вопрос по постановке: какой раздел брать за образец?\nВторая строка."
 STORED_COMMENT = {
-    "id": "147940",
+    "id": "50040",
     "body": COMMENT_TEXT.replace("\n", "\r\n"),
     "author": {"name": "alice", "displayName": "Иванов Алексей"},
     "created": "2026-09-19T12:00:00.000+0000",
-    "self": "https://issues.example.com/rest/api/2/issue/78901/comment/147940",
+    "self": "https://issues.example.com/rest/api/2/issue/78901/comment/50040",
 }
-OTHER_COMMENT = {**STORED_COMMENT, "id": "147936", "body": "Старый комментарий."}
+OTHER_COMMENT = {**STORED_COMMENT, "id": "50036", "body": "Старый комментарий."}
 
 
 def _comment_routes(existing=(OTHER_COMMENT,), stored=STORED_COMMENT, issue=(200, ISSUE_NEW)):
@@ -2758,7 +2758,7 @@ def _comment_routes(existing=(OTHER_COMMENT,), stored=STORED_COMMENT, issue=(200
     listing = {"startAt": 0, "maxResults": 1048576, "total": len(existing), "comments": list(existing)}
     return (
         RouteTransport()
-        .add("GET", "/issue/WEB-35/comment/147940", 200, stored)
+        .add("GET", "/issue/WEB-35/comment/50040", 200, stored)
         .add("POST", "/issue/WEB-35/comment", 201, stored)
         .add("GET", "/issue/WEB-35/comment", 200, listing)
         .add("GET", "/issue/WEB-35?", *issue)
@@ -2798,12 +2798,12 @@ def test_comment_is_added_and_confirmed_by_reading_it_back(tmp_path):
     assert report["status"] == "added" and report["verified"] is True
     posts = [call for call in transport.calls if call["method"] == "POST"]
     assert len(posts) == 1 and json.loads(posts[0]["data"]) == {"body": COMMENT_TEXT}
-    assert transport.made("GET", "/issue/WEB-35/comment/147940")
+    assert transport.made("GET", "/issue/WEB-35/comment/50040")
     card = report["comment"]
-    assert card["id"] == "147940" and card["author"] == "alice"
+    assert card["id"] == "50040" and card["author"] == "alice"
     assert card["url"] == (
-        "https://issues.example.com/browse/WEB-35?focusedCommentId=147940&page=com.atlassian.jira."
-        "plugin.system.issuetabpanels%3Acomment-tabpanel#comment-147940"
+        "https://issues.example.com/browse/WEB-35?focusedCommentId=50040&page=com.atlassian.jira."
+        "plugin.system.issuetabpanels%3Acomment-tabpanel#comment-50040"
     )
     assert card["url"] in report["message"]
 
@@ -2816,7 +2816,7 @@ def test_the_same_comment_is_not_added_twice(tmp_path):
         client=jira_api(transport),
     )
     assert report["ok"] is True and report["status"] == "skip"
-    assert report["already"] is True and report["comment"]["id"] == "147940"
+    assert report["already"] is True and report["comment"]["id"] == "50040"
     assert transport.made("POST", "/comment") is False
 
 
@@ -2828,7 +2828,7 @@ def test_a_comment_stored_differently_is_a_mismatch(tmp_path):
         client=jira_api(transport),
     )
     assert report["ok"] is False and report["status"] == "mismatch"
-    assert report["comment"]["id"] == "147940" and "147940" in report["error"]
+    assert report["comment"]["id"] == "50040" and "50040" in report["error"]
 
 
 def test_a_comment_to_a_missing_issue_is_explained(tmp_path):
@@ -2890,7 +2890,7 @@ def test_comment_inline_body_dry_run_and_apply_with_utf8_and_readback():
     assert "body-file" not in added
     posts = [call for call in apply_transport.calls if call["method"] == "POST"]
     assert len(posts) == 1 and json.loads(posts[0]["data"]) == {"body": COMMENT_TEXT}
-    assert apply_transport.made("GET", "/issue/WEB-35/comment/147940")
+    assert apply_transport.made("GET", "/issue/WEB-35/comment/50040")
 
 
 def test_comment_inline_body_is_idempotent_and_detects_mismatch():

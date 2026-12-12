@@ -136,7 +136,7 @@ def test_ci_retry_and_cancel_validation_dry_run_and_apply(tmp_path):
             with pytest.raises(ConfigError):
                 fn(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), pipeline=bad, client=api_client)
 
-    dry_retry = ciops.ci_retry(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), job=1500910, client=api_client)
+    dry_retry = ciops.ci_retry(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), job=900910, client=api_client)
     assert dry_retry["ok"] is True and dry_retry["mode"] == "dry-run" and dry_retry["target-type"] == "job"
     dry_cancel = ciops.ci_cancel(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), pipeline=165901, client=api_client)
     assert dry_cancel["ok"] is True and dry_cancel["mode"] == "dry-run" and dry_cancel["target-type"] == "pipeline"
@@ -144,9 +144,9 @@ def test_ci_retry_and_cancel_validation_dry_run_and_apply(tmp_path):
 
     transport = (
         RouteTransport()
-        .add("POST", "/projects/acme%2Fweb/jobs/1500910/retry", 201, {
-            "id": 1500999, "status": "pending", "name": "code-lint", "stage": "lint",
-            "ref": "main", "web_url": "https://git.example.com/acme/web/-/jobs/1500999",
+        .add("POST", "/projects/acme%2Fweb/jobs/900910/retry", 201, {
+            "id": 900999, "status": "pending", "name": "code-lint", "stage": "lint",
+            "ref": "main", "web_url": "https://git.example.com/acme/web/-/jobs/900999",
         })
         .add("POST", "/projects/acme%2Fweb/pipelines/165901/retry", 201, {
             "id": 165901, "status": "running", "ref": "main", "sha": "aaa111",
@@ -156,15 +156,15 @@ def test_ci_retry_and_cancel_validation_dry_run_and_apply(tmp_path):
             "id": 165901, "status": "canceled", "ref": "main", "sha": "aaa111",
             "web_url": "https://git.example.com/acme/web/-/pipelines/165901",
         })
-        .add("POST", "/projects/acme%2Fweb/jobs/1500910/cancel", 200, {
-            "id": 1500910, "status": "canceled", "name": "code-lint", "stage": "lint",
-            "ref": "main", "web_url": "https://git.example.com/acme/web/-/jobs/1500910",
+        .add("POST", "/projects/acme%2Fweb/jobs/900910/cancel", 200, {
+            "id": 900910, "status": "canceled", "name": "code-lint", "stage": "lint",
+            "ref": "main", "web_url": "https://git.example.com/acme/web/-/jobs/900910",
         })
     )
     t_client = _client(transport)
 
-    r_job = ciops.ci_retry(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), job=1500910, apply=True, client=t_client)
-    assert r_job["ok"] is True and r_job["id"] == 1500999 and r_job["requested-job-id"] == 1500910 and r_job["status"] == "pending"
+    r_job = ciops.ci_retry(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), job=900910, apply=True, client=t_client)
+    assert r_job["ok"] is True and r_job["id"] == 900999 and r_job["requested-job-id"] == 900910 and r_job["status"] == "pending"
 
     r_pl = ciops.ci_retry(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), pipeline=165901, apply=True, client=t_client)
     assert r_pl["ok"] is True and r_pl["id"] == 165901 and r_pl["status"] == "running"
@@ -172,8 +172,8 @@ def test_ci_retry_and_cancel_validation_dry_run_and_apply(tmp_path):
     c_pl = ciops.ci_cancel(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), pipeline=165901, apply=True, client=t_client)
     assert c_pl["ok"] is True and c_pl["id"] == 165901 and c_pl["status"] == "canceled"
 
-    c_job = ciops.ci_cancel(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), job=1500910, apply=True, client=t_client)
-    assert c_job["ok"] is True and c_job["id"] == 1500910 and c_job["status"] == "canceled"
+    c_job = ciops.ci_cancel(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), job=900910, apply=True, client=t_client)
+    assert c_job["ok"] is True and c_job["id"] == 900910 and c_job["status"] == "canceled"
 
 
 def test_ci_play_dry_run_apply_and_validation(tmp_path):
@@ -187,21 +187,21 @@ def test_ci_play_dry_run_apply_and_validation(tmp_path):
 
     dry = ciops.ci_play(
         profile=CONTOUR, project=PROJECT, repo=str(tmp_path),
-        job=1500920, var=["DEPLOY_ENV=stage", "DEPLOY_SECRET=s3cr3t"], client=api_client,
+        job=900920, var=["DEPLOY_ENV=stage", "DEPLOY_SECRET=s3cr3t"], client=api_client,
     )
     assert dry["ok"] is True and dry["mode"] == "dry-run" and dry["variable-keys"] == ["DEPLOY_ENV", "DEPLOY_SECRET"]
     assert "s3cr3t" not in json.dumps(dry, ensure_ascii=False)
     assert no_calls.calls == []
 
-    transport = RouteTransport().add("POST", "/projects/acme%2Fweb/jobs/1500920/play", 200, {
-        "id": 1500920, "status": "pending", "name": "deploy-stage", "stage": "deploy",
-        "ref": "main", "web_url": "https://git.example.com/acme/web/-/jobs/1500920",
+    transport = RouteTransport().add("POST", "/projects/acme%2Fweb/jobs/900920/play", 200, {
+        "id": 900920, "status": "pending", "name": "deploy-stage", "stage": "deploy",
+        "ref": "main", "web_url": "https://git.example.com/acme/web/-/jobs/900920",
     })
     rep = ciops.ci_play(
         profile=CONTOUR, project=PROJECT, repo=str(tmp_path),
-        job=1500920, var=["DEPLOY_ENV=stage", "DEPLOY_SECRET=s3cr3t"], apply=True, client=_client(transport),
+        job=900920, var=["DEPLOY_ENV=stage", "DEPLOY_SECRET=s3cr3t"], apply=True, client=_client(transport),
     )
-    assert rep["ok"] is True and rep["mode"] == "apply" and rep["id"] == 1500920 and rep["status"] == "pending"
+    assert rep["ok"] is True and rep["mode"] == "apply" and rep["id"] == 900920 and rep["status"] == "pending"
     sent = json.loads(transport.calls[0]["data"].decode("utf-8"))
     assert sent == {
         "job_variables_attributes": [
@@ -272,7 +272,7 @@ def test_wait_pipeline_early_failed_job_and_failed_terminal_status(tmp_path):
 
     transport = (
         RouteTransport()
-        .add("GET", "/projects/acme%2Fweb/jobs/1500910/trace", 200, JOB_TRACE)
+        .add("GET", "/projects/acme%2Fweb/jobs/900910/trace", 200, JOB_TRACE)
         .sequence("GET", "/projects/acme%2Fweb/pipelines/165901/jobs", [(200, [JOB_RUNNING, JOB_FAILED]), (200, [JOB_OK, JOB_FAILED])])
         .sequence("GET", "/projects/acme%2Fweb/pipelines/165901", [(200, pl_running), (200, pl_failed)])
     )
@@ -587,7 +587,7 @@ def test_ci_runners_filters_fields_and_brief(tmp_path):
         ciops.ci_runners(profile=CONTOUR, project=4242, repo=str(tmp_path), paused="maybe", client=_client(RouteTransport()))
 
 
-# -- CLI + elemctl core / MCP integration -------------------------------------
+# -- CLI + MCP integration ----------------------------------------------------
 
 
 def test_new_ci_commands_cli_parsing_and_brief(monkeypatch, capsys):
@@ -614,30 +614,22 @@ def test_new_ci_commands_cli_parsing_and_brief(monkeypatch, capsys):
     assert "ci-run · ok · сухой прогон" in out and "переменные: A" in out
 
 
-def test_ci_ops_and_wait_pipeline_through_elemctl_cli_and_mcp(monkeypatch, capsys):
-    plugins = pytest.importorskip("elemctl.plugins", reason="elemctl не установлен")
+def test_ci_ops_and_wait_pipeline_through_cli_and_mcp(monkeypatch, capsys):
     pytest.importorskip("mcp")
-    from elemctl import cli as ecli, mcp_server
+    from devflowctl import mcp_server
 
-    module = importlib.reload(importlib.import_module("devflowctl.elemctl_ext"))
-    found = module.commands()
-    for command in found:
-        command.source = "devflow"
-        command.validate(where="devflow")
-    monkeypatch.setattr(plugins, "discover_commands", lambda: (list(found), []))
-    declared = {command.name: command for command in found}
-
+    declared = {spec.name: spec for spec in commands.specs(mcp_only=True)}
     for name in ("ci-run", "ci-retry", "ci-cancel", "ci-play", "ci-vars", "ci-runners", "ci-packages", "wait"):
         assert name in declared
 
     # Check MCP signatures
-    run_tool = mcp_server._plugin_tool(declared["ci-run"], lambda env_file: SimpleNamespace(config=None))
+    run_tool = mcp_server._build_spec_tool(declared["ci-run"])
     assert {"ref", "var", "variables", "apply"} <= set(inspect.signature(run_tool).parameters)
 
-    wait_tool = mcp_server._plugin_tool(declared["wait"], lambda env_file: SimpleNamespace(config=None))
+    wait_tool = mcp_server._build_spec_tool(declared["wait"])
     assert {"until", "pipeline"} <= set(inspect.signature(wait_tool).parameters)
 
-    pkg_tool = mcp_server._plugin_tool(declared["ci-packages"], lambda env_file: SimpleNamespace(config=None))
+    pkg_tool = mcp_server._build_spec_tool(declared["ci-packages"])
     assert {"package_id", "files", "download", "out", "delete_file", "apply"} <= set(inspect.signature(pkg_tool).parameters)
 
     # Check MCP wait passes mcp_budget=120 while CLI passes None
@@ -646,18 +638,18 @@ def test_ci_ops_and_wait_pipeline_through_elemctl_cli_and_mcp(monkeypatch, capsy
         commands.taskclose, "wait",
         lambda until="", **k: (seen_wait.append((until, k.get("pipeline"), k.get("mcp_budget"))), {"ok": True, "steps": []})[1],
     )
-    assert ecli.main(["--json", "wait", "--pipeline", "165900"]) == 0, capsys.readouterr().err
+    assert cli.main(["--quiet", "--json", "wait", "--pipeline", "165900"]) == 0, capsys.readouterr().err
     capsys.readouterr()
     wait_tool(pipeline=165900)
     assert seen_wait == [("", 165900, None), ("", 165900, taskclose.MCP_SAFE_WAIT_BUDGET)]
 
-    # Check elemctl CLI passes repeated --var to ci-run
+    # Check CLI passes repeated --var to ci-run
     seen_run = []
     monkeypatch.setattr(
         commands.ciops, "ci_run",
         lambda **k: (seen_run.append((k.get("ref"), k.get("var"), k.get("apply"))), {"ok": True, "mode": "dry-run"})[1],
     )
-    assert ecli.main(["--json", "ci-run", "--ref", "main", "--var", "A=1", "--var", "B=2"]) == 0, capsys.readouterr().err
+    assert cli.main(["--quiet", "--json", "ci-run", "--ref", "main", "--var", "A=1", "--var", "B=2"]) == 0, capsys.readouterr().err
     capsys.readouterr()
     assert seen_run == [("main", ["A=1", "B=2"], False)]
 

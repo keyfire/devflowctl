@@ -93,11 +93,11 @@ def _needed(name: str) -> list:
     if name == "wait":
         return ["--until", "merged"]
     if name == "ci-artifact":
-        return ["--job", "1500910"]
+        return ["--job", "900910"]
     if name == "ci-run":
         return ["--ref", "main"]
     if name == "ci-play":
-        return ["--job", "1500910"]
+        return ["--job", "900910"]
     if name == "repo-file":
         return ["--path", "README.md"]
     return []
@@ -133,14 +133,14 @@ def test_positional_arguments_reach_their_names():
 
 def test_confluence_get_takes_the_page_as_a_key_too():
     """confluence-publish takes the page via --page, whereas confluence-get only accepted it
-    positionally, so confluence-get --page 150012073 failed with unrecognized arguments.
+    positionally, so confluence-get --page 200073 failed with unrecognized arguments.
     """
     parser = cli.build_parser()
-    assert parser.parse_args(["confluence-get", "--page", "150012073"]).page == "150012073"
-    assert parser.parse_args(["confluence-get", "150012073"]).page == "150012073"
-    by_key = parser.parse_args(["confluence-get", "--page", "150012073", "--out", "page.xml"])
-    assert by_key.page == "150012073" and by_key.out == "page.xml"
-    assert parser.parse_args(["confluence-children", "--page", "141884537"]).page == "141884537"
+    assert parser.parse_args(["confluence-get", "--page", "200073"]).page == "200073"
+    assert parser.parse_args(["confluence-get", "200073"]).page == "200073"
+    by_key = parser.parse_args(["confluence-get", "--page", "200073", "--out", "page.xml"])
+    assert by_key.page == "200073" and by_key.out == "page.xml"
+    assert parser.parse_args(["confluence-children", "--page", "200537"]).page == "200537"
 
 
 def test_confluence_versions_accepts_the_page_positionally_or_by_key():
@@ -180,9 +180,9 @@ def test_confluence_attach_takes_the_page_as_a_key_too():
     forms).
     """
     parser = cli.build_parser()
-    assert parser.parse_args(["confluence-attach", "141884537"]).page == "141884537"
-    by_key = parser.parse_args(["confluence-attach", "--page", "141884537", "--pattern", "*.png"])
-    assert by_key.page == "141884537" and by_key.pattern == ["*.png"]
+    assert parser.parse_args(["confluence-attach", "200537"]).page == "200537"
+    by_key = parser.parse_args(["confluence-attach", "--page", "200537", "--pattern", "*.png"])
+    assert by_key.page == "200537" and by_key.pattern == ["*.png"]
 
 
 def test_a_repeated_file_key_keeps_every_file(monkeypatch, capsys):
@@ -198,7 +198,7 @@ def test_a_repeated_file_key_keeps_every_file(monkeypatch, capsys):
 
     monkeypatch.setattr(commands.taskclose, "page_attach", attach)
     argv = [
-        "confluence-attach", "141884537", "--file", "a.png", "--file", "b.png",
+        "confluence-attach", "200537", "--file", "a.png", "--file", "b.png",
         "--pattern", "кадры/*.png", "--pattern", "схемы/*.svg",
     ]
     assert cli.main(argv) == 0
@@ -206,7 +206,7 @@ def test_a_repeated_file_key_keeps_every_file(monkeypatch, capsys):
     assert seen["pattern"] == ["кадры/*.png", "схемы/*.svg"]
 
     seen.clear()
-    assert cli.main(["confluence-attach", "141884537"]) == 0
+    assert cli.main(["confluence-attach", "200537"]) == 0
     assert (seen["files"], seen["pattern"]) == ([], [])
     capsys.readouterr()
 
@@ -222,13 +222,13 @@ def test_the_help_of_a_repeatable_key_says_so(capsys):
 def test_the_checkbox_keys_repeat_and_the_page_is_taken_by_key_too():
     parser = cli.build_parser()
     args = parser.parse_args([
-        "confluence-tasks", "--page", "150604700", "--tick", "8", "--tick", "10",
+        "confluence-tasks", "--page", "200470", "--tick", "8", "--tick", "10",
         "--untick-text", "Карта сайта", "--column", "Stage",
     ])
-    assert args.page == "150604700" and args.tick == ["8", "10"]
+    assert args.page == "200470" and args.tick == ["8", "10"]
     assert args.untick_text == ["Карта сайта"] and args.untick is None
     assert args.apply is False and args.column == "Stage"
-    assert parser.parse_args(["confluence-tasks", "150604700"]).page == "150604700"
+    assert parser.parse_args(["confluence-tasks", "200470"]).page == "200470"
 
 
 def test_an_identifier_given_twice_is_refused_on_every_command_that_accepts_it_two_ways():
@@ -419,8 +419,8 @@ def test_issue_get_takes_the_issue_as_a_key_too():
 
 def test_confluence_template_lists_the_space_without_an_id():
     parser = cli.build_parser()
-    listing = parser.parse_args(["confluence-template", "--space", "ACMEProduct"])
-    assert listing.template is None and listing.space == "ACMEProduct" and listing.limit == 100
+    listing = parser.parse_args(["confluence-template", "--space", "DOCS"])
+    assert listing.template is None and listing.space == "DOCS" and listing.limit == 100
     one = parser.parse_args(["confluence-template", "10020", "--out", "шаблон.xml"])
     assert (one.template, one.out, one.report) == ("10020", "шаблон.xml", None)
     by_key = parser.parse_args(["confluence-template", "--template", "10020"])
@@ -560,14 +560,14 @@ def test_reading_commands_parse_their_keys():
     assert jobs.branch is None and jobs.repo == "." and jobs.project is None
     by_branch = parser.parse_args(["ci-jobs", "--branch", "feature/WEB-33", "--project", "acme/web"])
     assert by_branch.branch == "feature/WEB-33" and by_branch.project == "acme/web"
-    trace = parser.parse_args(["ci-trace", "--job", "1500910", "--tail", "0", "--raw", "--out", "job.log"])
-    assert trace.job == 1500910 and trace.tail == 0 and trace.head == 0 and trace.raw is True and trace.out == "job.log"
+    trace = parser.parse_args(["ci-trace", "--job", "900910", "--tail", "0", "--raw", "--out", "job.log"])
+    assert trace.job == 900910 and trace.tail == 0 and trace.head == 0 and trace.raw is True and trace.out == "job.log"
     assert parser.parse_args(["ci-trace", "--job", "1"]).tail == 30, "хвост по умолчанию – как у task-close"
     headed = parser.parse_args(["ci-trace", "--job", "1", "--head", "60"])
     assert headed.head == 60 and headed.tail == 30
     named = parser.parse_args(["ci-trace", "--name", "code-lint", "--mr", "62"])
     assert named.name == "code-lint" and named.mr == 62 and named.job is None
-    artifact = parser.parse_args(["ci-artifact", "--job", "1500910", "--archive", "--out", "a.zip"])
+    artifact = parser.parse_args(["ci-artifact", "--job", "900910", "--archive", "--out", "a.zip"])
     assert artifact.archive is True and artifact.out == "a.zip" and artifact.path is None
     by_path = parser.parse_args(["ci-artifact", "--job", "1", "--path", "reports/junit.xml", "--out", "j.xml"])
     assert by_path.path == "reports/junit.xml"
@@ -582,14 +582,14 @@ def test_reading_commands_parse_their_keys():
 def test_ci_trace_takes_the_keys_of_the_time_of_a_job():
     """Where job time went: a single job, the last N runs by name, or a time range."""
     parser = cli.build_parser()
-    one = parser.parse_args(["ci-trace", "--job", "1593785", "--sections"])
+    one = parser.parse_args(["ci-trace", "--job", "903785", "--sections"])
     assert one.sections is True and one.last is None and one.since is None
     many = parser.parse_args(
-        ["ci-trace", "--name", "Compile on Element", "--last", "6", "--sections"]
+        ["ci-trace", "--name", "build-app", "--last", "6", "--sections"]
     )
-    assert (many.name, many.last, many.sections) == ("Compile on Element", 6, True)
+    assert (many.name, many.last, many.sections) == ("build-app", 6, True)
     period = parser.parse_args(
-        ["ci-trace", "--name", "Compile on Element", "--sections", "--since", "2026-09-24",
+        ["ci-trace", "--name", "build-app", "--sections", "--since", "2026-09-24",
          "--until", "2026-09-25"]
     )
     assert (period.since, period.until) == ("2026-09-24", "2026-09-25")
@@ -1329,8 +1329,8 @@ def test_invoke_rejects_unknown_parameters_with_closest_suggestion():
 def test_page_id_and_key_aliases_work_and_conflict_in_cli():
     """--page-id on confluence-get/confluence-children and --key on issue-transitions."""
     parser = cli.build_parser()
-    assert parser.parse_args(["confluence-get", "--page-id", "150012073"]).page == "150012073"
-    assert parser.parse_args(["confluence-children", "--page-id", "141884537"]).page == "141884537"
+    assert parser.parse_args(["confluence-get", "--page-id", "200073"]).page == "200073"
+    assert parser.parse_args(["confluence-children", "--page-id", "200537"]).page == "200537"
     assert parser.parse_args(["issue-transitions", "--key", "WEB-42"]).issue == "WEB-42"
 
     for bad in (

@@ -623,7 +623,7 @@ def fields_catalog(client):
     """Server field catalog (id, name, schema); fetched once per client.
 
     Allows configuration profiles to reference custom fields by human-readable name rather
-    than opaque IDs like "customfield_10701".
+    than opaque IDs like "customfield_10010".
     """
     cached = getattr(client, "_fields_catalog", None)
     if cached is not None:

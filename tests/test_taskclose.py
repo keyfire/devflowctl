@@ -930,11 +930,11 @@ def test_the_rerun_command_carries_the_transition_and_the_resolution(tmp_path):
 #
 # The Bug type (id 1) has no direct "Готово" status, so closing previously required chaining
 # issue-update --status calls one step at a time. These tests verify the multi-step path
-# configured in the fresh profile against a stubbed Jira workflow with recorded transition
+# configured in the profile against a stubbed Jira workflow with recorded transition
 # screens (using test server URLs).
 
 
-def esite_of_the_default_profile():
+def web_of_the_default_profile():
     from jira_process import synthetic_contour
 
     packaged = synthetic_contour()
@@ -948,7 +948,7 @@ def bug(status, key="WEB-310", **fields):
 def test_the_bug_path_of_the_default_profile_is_planned_from_the_current_status(tmp_path):
     jira_server = ProcessJira(bug("Проработка"))
     report = closing(
-        tmp_path, issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=jira_server,
     ).run("jira")
     step = report["steps"][-1]
@@ -965,7 +965,7 @@ def test_the_bug_path_of_the_default_profile_is_planned_from_the_current_status(
 def test_the_bug_is_walked_to_closed_transition_by_transition(tmp_path):
     jira_server = ProcessJira(bug("Проработка"))
     report = closing(
-        tmp_path, issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=jira_server, apply=True, force=True,
     ).run("jira")
     step = report["steps"][-1]
@@ -988,7 +988,7 @@ def test_the_bug_is_walked_to_closed_transition_by_transition(tmp_path):
 def test_the_bug_path_goes_on_from_the_status_the_issue_is_in(tmp_path):
     jira_server = ProcessJira(bug("В работе"))
     report = closing(
-        tmp_path, issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=jira_server, apply=True, force=True,
     ).run("jira")
     assert report["steps"][-1]["status"] == "ok"
@@ -998,7 +998,7 @@ def test_the_bug_path_goes_on_from_the_status_the_issue_is_in(tmp_path):
 def test_a_closed_bug_is_skipped(tmp_path):
     jira_server = ProcessJira(bug("Закрыт"))
     report = closing(
-        tmp_path, issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=jira_server, apply=True, force=True,
     ).run("jira")
     step = report["steps"][-1]
@@ -1012,7 +1012,7 @@ def test_a_bug_off_the_path_is_left_for_manual_handling(tmp_path):
     """
     jira_server = ProcessJira(bug("Аудит"))
     report = closing(
-        tmp_path, issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=jira_server, apply=True, force=True,
     ).run("jira")
     step = report["steps"][-1]
@@ -1028,7 +1028,7 @@ def test_a_bug_off_the_path_is_left_for_manual_handling(tmp_path):
 def test_the_done_status_key_ends_the_path_in_the_middle(tmp_path):
     jira_server = ProcessJira(bug("Проработка"))
     report = closing(
-        tmp_path, issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=jira_server, apply=True, force=True, done_status="В работе",
     ).run("jira")
     assert report["steps"][-1]["status"] == "ok"
@@ -1036,7 +1036,7 @@ def test_the_done_status_key_ends_the_path_in_the_middle(tmp_path):
     # An issue already past the target status on the workflow path is treated as already there.
     ahead = ProcessJira(bug("Проверка"))
     step = closing(
-        tmp_path, issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=ahead, apply=True, force=True, done_status="В работе",
     ).run("jira")["steps"][-1]
     assert step["status"] == "skip" and "дальше по пути" in step["message"]
@@ -1049,7 +1049,7 @@ def test_the_old_bug_type_is_not_led_by_the_new_path(tmp_path):
     """
     old = process_issue("WEB-290", BUG, "Проработка", kind=("10603", "Ошибка"))
     report = closing(
-        tmp_path, issue="WEB-290", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-290", profile=web_of_the_default_profile(),
         jira_transport=ProcessJira(old),
     ).run("jira")
     step = report["steps"][-1]
@@ -1073,7 +1073,7 @@ def test_without_a_path_the_step_says_how_to_describe_it(tmp_path):
 
 def test_the_brief_line_of_a_walked_path_names_the_chain(tmp_path):
     report = closing(
-        tmp_path, issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=ProcessJira(bug("В работе")), apply=True, force=True,
     ).run("jira")
     line = next(row for row in brief.lines(report, "task-close") if row.startswith("jira"))
@@ -1085,10 +1085,10 @@ def test_the_brief_line_of_a_walked_path_names_the_chain(tmp_path):
 # This workflow has no direct transition to "Закрыт": closing requires eight transitions,
 # workflow-created blocking subtasks, and validators for time spent, developer, stage, design
 # doc, autotest, deployment, MR link, fix version, and "Описание задачи". The path is configured
-# in the fresh profile.
+# in the profile.
 
-DOCUMENT_URL = "https://wiki.example.com/pages/viewpage.action?pageId=150604263"
-TASK_PAGE_URL = "https://wiki.example.com/pages/viewpage.action?pageId=150604275"
+DOCUMENT_URL = "https://wiki.example.com/pages/viewpage.action?pageId=200263"
+TASK_PAGE_URL = "https://wiki.example.com/pages/viewpage.action?pageId=200275"
 
 
 def task(status, key="WEB-311", **fields):
@@ -1099,7 +1099,7 @@ def task(status, key="WEB-311", **fields):
 def task_closing(tmp_path, jira_server, *, gitlab_transport=None, **kwargs):
     """Run using a built-in profile; Jira uses an account providing `{login}`."""
     step = closing(
-        tmp_path, issue="WEB-311", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-311", profile=web_of_the_default_profile(),
         jira_transport=jira_server, gitlab_transport=gitlab_transport, **kwargs,
     )
     step.jira.login = "tester"
@@ -1107,8 +1107,8 @@ def task_closing(tmp_path, jira_server, *, gitlab_transport=None, **kwargs):
 
 
 READY_TASK = dict(
-    customfield_10702=2.0,
-    customfield_10102=DOCUMENT_URL,
+    customfield_10072=2.0,
+    customfield_10021=DOCUMENT_URL,
     fixVersions=[{"id": "18041", "name": "1.0.3-7"}],
 )
 
@@ -1144,10 +1144,10 @@ class Human:
     ("status", "target", "field", "value", "on_screen"),
     [
         ("Новый", "Проработка", "description", None, True),
-        ("В плане", "Анализ", "customfield_10701", [], False),
+        ("В плане", "Анализ", "customfield_10071", [], False),
     ],
 )
-def test_esite_development_asks_for_fields_required_by_hidden_validators(
+def test_web_development_asks_for_fields_required_by_hidden_validators(
     tmp_path, status, target, field, value, on_screen,
 ):
     jira_server = ProcessJira(task(status, **READY_TASK, **{field: value}))
@@ -1177,7 +1177,7 @@ def test_the_task_is_walked_to_awaiting_closure_with_the_fields_of_every_transit
     # Fields already populated on the issue are not sent: the validator sees them.
     assert moves["11"] == {} and moves["51"] == {}
     # Profile values: run account, project stage option ID, and site responses.
-    assert moves["41"] == {"customfield_10206": {"name": "tester"}, "customfield_10701": [{"id": "12701"}]}
+    assert moves["41"] == {"customfield_10206": {"name": "tester"}, "customfield_10071": [{"id": "12701"}]}
     assert moves["111"] == {"customfield_11300": {"id": "12102"}}
     assert moves["121"] == {
         "customfield_10900": {"id": "11002"},
@@ -1197,11 +1197,11 @@ def closing_profile(**flow_keys):
     WEB used to close workflow subtasks automatically (`close-subtasks`); the option
     remains, and tests for its behavior rely on this override.
     """
-    esite = esite_of_the_default_profile().projects["WEB"]
-    flow = esite.workflow["Standard Workflow"]
-    flows = {**esite.workflow, flow.name: dataclasses.replace(flow, **flow_keys)}
+    web_proj = web_of_the_default_profile().projects["WEB"]
+    flow = web_proj.workflow["Standard Workflow"]
+    flows = {**web_proj.workflow, flow.name: dataclasses.replace(flow, **flow_keys)}
     return dataclasses.replace(
-        CONTOUR, projects={"WEB": dataclasses.replace(esite, workflow=flows)}
+        CONTOUR, projects={"WEB": dataclasses.replace(web_proj, workflow=flows)}
     )
 
 
@@ -1234,7 +1234,7 @@ def test_a_dry_run_names_every_field_the_path_will_ask_for(tmp_path):
     """
     jira_server = ProcessJira(task("Новый"))
     report = taskclose.close(
-        "WEB-311", profile=esite_of_the_default_profile(), repo=str(tmp_path), step="jira",
+        "WEB-311", profile=web_of_the_default_profile(), repo=str(tmp_path), step="jira",
         gitlab_client=gitlab_api(gitlab_routes()), jira_client=_login(jira_api(jira_server)),
     )
     step = report["steps"][-1]
@@ -1263,9 +1263,9 @@ def _login(client, login="tester"):
 
 
 def test_the_question_keeps_the_fields_given_before(tmp_path):
-    jira_server = ProcessJira(task("Новый", customfield_10702=2.0))
+    jira_server = ProcessJira(task("Новый", customfield_10072=2.0))
     report = taskclose.close(
-        "WEB-311", profile=esite_of_the_default_profile(), repo=str(tmp_path), step="jira",
+        "WEB-311", profile=web_of_the_default_profile(), repo=str(tmp_path), step="jira",
         fields=f"Проектный документ={DOCUMENT_URL}",
         gitlab_client=gitlab_api(gitlab_routes()), jira_client=_login(jira_api(jira_server)),
     )
@@ -1276,7 +1276,7 @@ def test_the_question_keeps_the_fields_given_before(tmp_path):
 
 
 def test_the_walk_stops_before_a_transition_it_cannot_fill_and_keeps_what_it_did(tmp_path):
-    jira_server = ProcessJira(task("Разработка", customfield_10702=2.0, customfield_10102=DOCUMENT_URL))
+    jira_server = ProcessJira(task("Разработка", customfield_10072=2.0, customfield_10021=DOCUMENT_URL))
     report = task_closing(tmp_path, jira_server, apply=True, force=True).run("jira")
     step = report["steps"][-1]
     assert step["status"] == "blocked"
@@ -1509,7 +1509,7 @@ def test_the_wait_for_subtasks_says_first_how_to_go_on_if_the_run_is_stopped(tmp
     jira_server = ProcessJira(*audited_task())
     events = []
     report = taskclose.close(
-        "WEB-311", profile=esite_of_the_default_profile(), repo=str(tmp_path), step="jira",
+        "WEB-311", profile=web_of_the_default_profile(), repo=str(tmp_path), step="jira",
         apply=True, force=True, done_status="Проверка", events=events.append,
         sleep=Human(jira_server),
         gitlab_client=gitlab_api(gitlab_routes()), jira_client=_login(jira_api(jira_server)),
@@ -1617,7 +1617,7 @@ def test_the_jira_step_keeps_the_snapshot_directory_in_a_dry_run(tmp_path):
     folder = tmp_path / "transition screens"
     jira_server = ProcessJira(task("Новый"))
     report = taskclose.close(
-        "WEB-311", profile=esite_of_the_default_profile(), repo=str(tmp_path), step="jira",
+        "WEB-311", profile=web_of_the_default_profile(), repo=str(tmp_path), step="jira",
         gitlab_client=gitlab_api(gitlab_routes()), jira_client=_login(jira_api(jira_server)),
         transitions_out=str(folder),
     )
@@ -1805,8 +1805,8 @@ def test_a_long_unchanged_wait_still_says_it_is_alive(tmp_path):
 
 # -- progress line: job, summary, key lines, interactive terminal ----------------
 
-JOB_COMPILING = {**JOB_RUNNING, "name": "Compile on Element", "duration": 125.4}
-JOB_QUEUED = {**JOB_OK, "id": 1500913, "name": "Docs to S3", "status": "pending"}
+JOB_COMPILING = {**JOB_RUNNING, "name": "build-app", "duration": 125.4}
+JOB_QUEUED = {**JOB_OK, "id": 900913, "name": "deploy-docs", "status": "pending"}
 
 
 def _running_with_jobs(ticks):
@@ -1834,8 +1834,8 @@ def test_the_wait_line_names_the_running_job_and_ends_with_the_final_state(tmp_p
 
     running = [line for line in lines if "опрос через" in line and "running" in line]
     assert running == [
-        f"конвейер {PIPELINE_RUNNING['id']} у головы {HEAD_SHA[:8]}: running (джобы Compile on "
-        "Element 2 мин 5 с, Docs to S3 ждёт раннера), прошло 15 с из 45 мин, опрос через 15 с"
+        f"конвейер {PIPELINE_RUNNING['id']} у головы {HEAD_SHA[:8]}: running (джобы build-app "
+        "2 мин 5 с, deploy-docs ждёт раннера), прошло 15 с из 45 мин, опрос через 15 с"
     ], lines
     final = [line for line in lines if "success" in line and "опрос через" not in line]
     assert final == [
@@ -3630,7 +3630,7 @@ def new_mr_close(work, jira_server, **kwargs):
     git(work, "commit", "-qm", "правка")
     transport = RouteTransport().add("GET", "/merge_requests?", 200, [])
     report = taskclose.close(
-        "WEB-311", profile=esite_of_the_default_profile(), repo=str(work), project="4242",
+        "WEB-311", profile=web_of_the_default_profile(), repo=str(work), project="4242",
         gitlab_client=gitlab_api(transport), jira_client=_login(jira_api(jira_server)),
         sleep=lambda seconds: None, **kwargs,
     )
@@ -3685,7 +3685,7 @@ def test_a_pending_mr_url_never_reaches_jira_under_apply(work):
     jira_server = ProcessJira(task("Разработка", **READY_TASK))
     no_mr = RouteTransport().add("GET", "/merge_requests?", 200, [])
     closing_run = taskclose.Closing(
-        "WEB-311", "feature/WEB-311", profile=esite_of_the_default_profile(), repo=str(work),
+        "WEB-311", "feature/WEB-311", profile=web_of_the_default_profile(), repo=str(work),
         project="4242", apply=True, force=True, gitlab_client=gitlab_api(no_mr),
         jira_client=_login(jira_api(jira_server)),
     )
@@ -4141,7 +4141,7 @@ SITE_CI = (
     "  script:\n"
     "    - >\n"
     "      code-lint app --baseline .lint-baseline\n"
-    "Latest to S3:\n"
+    "publish-image:\n"
     "  stage: build\n"
     "  rules:\n"
     "    - if: '$CI_COMMIT_BRANCH == \"master\"'\n"
@@ -4215,7 +4215,7 @@ def test_files_outside_changes_are_merged_and_the_summary_names_what_was_checked
     assert "не проверены: include project (utilites/ci-templates: python.yml)" in step["warning"]
     # Master build ($CI_COMMIT_BRANCH == "master") does not run in MR pipelines, so it is not a
     # caveat.
-    assert "Latest to S3" not in step["warning"]
+    assert "publish-image" not in step["warning"]
     assert "не проверял" not in step["warning"]
     assert "внимание: слияние без конвейера" in brief.text(report, "mr-create")
 
@@ -5659,7 +5659,7 @@ def test_a_foreign_current_branch_leaves_the_template(tmp_path):
 def test_a_bug_defaults_to_bugfix_when_the_repository_is_on_master(tmp_path):
     jira_server = ProcessJira(bug("Закрыт"))
     report = closing(
-        tmp_path, branch="", issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, branch="", issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=jira_server,
     ).run("jira")
     assert report["ok"] is True
@@ -7067,7 +7067,7 @@ def test_the_brief_line_names_the_nap_next_to_the_measure():
 # step must explain the cause instead of reporting a bare canceled failure. Remediation is to
 # merge the target branch and restart from the mr step.
 
-JOB_CANCELED = {**JOB_OK, "id": 1592800, "status": "canceled"}
+JOB_CANCELED = {**JOB_OK, "id": 902800, "status": "canceled"}
 MR_CANCELED = {**MR_OPEN, "head_pipeline": PIPELINE_CANCELED}
 
 
@@ -7505,13 +7505,13 @@ def test_workflow_that_starts_no_mr_pipeline_lets_the_key_merge_the_headless_mr(
 
 
 @pytest.mark.parametrize("apply", [False, True])
-def test_new_esite_bug_without_versions_asks_before_optional_screen_hop(tmp_path, apply):
+def test_new_web_bug_without_versions_asks_before_optional_screen_hop(tmp_path, apply):
     """Validator 211 requires versions even when the screen metadata marks the field as optional.
     """
     jira_server = ProcessJira(bug("Новый", versions=[]))
     assert jira_server.screen("WEB-310")[0]["fields"]["versions"]["required"] is False
     report = closing(
-        tmp_path, issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=jira_server, apply=apply, force=True,
     ).run("jira")
     step = report["steps"][-1]
@@ -7521,10 +7521,10 @@ def test_new_esite_bug_without_versions_asks_before_optional_screen_hop(tmp_path
     assert jira_server.status("WEB-310") == "Новый"
 
 
-def test_new_esite_bug_with_existing_versions_continues_the_workflow(tmp_path):
-    jira_server = ProcessJira(bug("Новый", versions=[{"id": "10531", "name": "54"}]))
+def test_new_web_bug_with_existing_versions_continues_the_workflow(tmp_path):
+    jira_server = ProcessJira(bug("Новый", versions=[{"id": "10531", "name": "2026.2"}]))
     report = closing(
-        tmp_path, issue="WEB-310", profile=esite_of_the_default_profile(),
+        tmp_path, issue="WEB-310", profile=web_of_the_default_profile(),
         jira_transport=jira_server, apply=True, force=True,
     ).run("jira")
     assert report["ok"] is True, report
@@ -7581,7 +7581,7 @@ def test_next_hint_respects_final_issue_status_after_merge(
         work,
         issue="WEB-310",
         branch=BRANCH,
-        profile=esite_of_the_default_profile(),
+        profile=web_of_the_default_profile(),
         jira_transport=jira_server,
         gitlab_transport=gl,
         apply=True,
@@ -7627,7 +7627,7 @@ def test_jira_step_updates_report_and_brief_after_external_transition_during_sub
     report = closing(
         tmp_path,
         issue="WEB-311",
-        profile=esite_of_the_default_profile(),
+        profile=web_of_the_default_profile(),
         jira_transport=jira_server,
         apply=True,
         force=True,
@@ -7718,7 +7718,7 @@ def test_task_close_to_step_stops_before_jira_and_preserves_range_in_hints(work)
         "WEB-310",
         branch=BRANCH,
         repo=str(work),
-        profile=esite_of_the_default_profile(),
+        profile=web_of_the_default_profile(),
         gitlab_client=gitlab_api(gl_no_force),
         jira_client=_login(jira_api(jira_server)),
         from_step="pipeline",
@@ -7750,7 +7750,7 @@ def test_task_close_to_step_stops_before_jira_and_preserves_range_in_hints(work)
         "WEB-310",
         branch=BRANCH,
         repo=str(work),
-        profile=esite_of_the_default_profile(),
+        profile=web_of_the_default_profile(),
         gitlab_client=gitlab_api(gl_apply),
         jira_client=_login(jira_api(jira_server)),
         from_step="pipeline",
@@ -7787,8 +7787,8 @@ def test_pipeline_wait_reports_failed_parallel_job_early_and_keeps_waiting(work)
         "failure_reason": "script_failure",
         "web_url": "https://git.example.com/acme/web/-/jobs/9901",
     }
-    compile_running = {**JOB_RUNNING, "id": 9902, "name": "compile-element"}
-    compile_ok = {**JOB_OK, "id": 9902, "name": "compile-element"}
+    compile_running = {**JOB_RUNNING, "id": 9902, "name": "build-app"}
+    compile_ok = {**JOB_OK, "id": 9902, "name": "build-app"}
     job_allowed = {**JOB_FAILED, "id": 9903, "name": "typo-check", "allow_failure": True}
 
     encoded_branch = BRANCH.replace("/", "%2F")
@@ -8103,7 +8103,7 @@ def test_mr_create_wrong_branch_refuses_with_worktree_hint_in_error_and_next(wor
     assert " worktree add " in wt["worktree"]
     assert str(work) in wt["worktree"]
     assert "feat/other-branch" in wt["worktree"]
-    assert "elemctl mr-create" in wt["repeat"]
+    assert "devflowctl mr-create" in wt["repeat"]
     assert "--repo " in wt["repeat"]
     assert wt["worktree"] in mr_step["message"]
     assert wt["repeat"] in mr_step["message"]

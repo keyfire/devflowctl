@@ -78,7 +78,7 @@ def test_a_merged_mr_names_who_when_and_the_merge_commit(tmp_path):
 
 
 def test_an_open_mr_with_a_running_pipeline_names_its_jobs(tmp_path):
-    job = {**JOB_RUNNING, "name": "Compile on Element", "duration": 125.4}
+    job = {**JOB_RUNNING, "name": "build-app", "duration": 125.4}
     transport = (
         RouteTransport()
         .add("GET", "/pipelines/165900/jobs", 200, [JOB_OK, job])
@@ -91,9 +91,9 @@ def test_an_open_mr_with_a_running_pipeline_names_its_jobs(tmp_path):
     assert report["merge-request"]["readiness"] == "ready"
     assert report["head"] == {"sha": HEAD_SHA, "source": f"ветка {BRANCH}"}
     assert report["pipeline"]["status"] == "running"
-    assert report["jobs"]["running"][0]["name"] == "Compile on Element"
+    assert report["jobs"]["running"][0]["name"] == "build-app"
     assert "открыт, mergeable – GitLab слиянию не препятствует, конфликтов нет" in report["message"]
-    assert "конвейер 165900 у головы 0a49e587: running (идёт Compile on Element 2 мин 5 с)" in (
+    assert "конвейер 165900 у головы 0a49e587: running (идёт build-app 2 мин 5 с)" in (
         report["message"]
     )
 
@@ -146,10 +146,10 @@ def test_a_failed_pipeline_names_the_failed_job_for_ci_trace(tmp_path):
     report = reading(transport, tmp_path, mr="62")
 
     assert report["jobs"]["failed"] == [
-        {"id": 1500910, "name": "code-lint", "reason": "runner_system_failure"}
+        {"id": 900910, "name": "code-lint", "reason": "runner_system_failure"}
     ]
     assert "ci_must_pass – пайплайн обязан пройти, а он не зелёный" in report["message"]
-    assert "упала code-lint (ci-trace --job 1500910)" in report["message"]
+    assert "упала code-lint (ci-trace --job 900910)" in report["message"]
 
 
 def test_a_conflict_is_named_in_words(tmp_path):

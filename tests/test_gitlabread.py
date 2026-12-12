@@ -1190,7 +1190,7 @@ def test_the_context_key_shows_the_lines_around_a_match():
 # --sections aggregates trace sections and command durations for a single job,
 # the last N jobs by name, or a time period.
 
-COMPILE = "Compile on Element"
+COMPILE = "build-app"
 
 
 def compile_job(number: int, created: str, *, name: str = COMPILE, duration: float = 1300.0) -> dict:
@@ -1256,23 +1256,23 @@ def test_the_last_successful_jobs_of_a_name_are_timed_one_by_one_and_summed_up()
     """
     pages = [
         [
-            compile_job(1593829, "2026-09-25T03:09:02.000+03:00"),
-            compile_job(1593828, "2026-09-25T03:09:01.000+03:00", name="code-lint"),
-            compile_job(1593785, "2026-09-25T02:47:36.000+03:00", duration=1209.4),
+            compile_job(903829, "2026-09-25T03:09:02.000+03:00"),
+            compile_job(903828, "2026-09-25T03:09:01.000+03:00", name="code-lint"),
+            compile_job(903785, "2026-09-25T02:47:36.000+03:00", duration=1209.4),
         ],
         [
-            compile_job(1593709, "2026-09-24T23:46:15.000+03:00", duration=1275.8),
-            compile_job(1593704, "2026-09-24T23:27:43.000+03:00"),
+            compile_job(903709, "2026-09-24T23:46:15.000+03:00", duration=1275.8),
+            compile_job(903704, "2026-09-24T23:27:43.000+03:00"),
         ],
     ]
-    traces = {1593829: TRACE_STAMPED, 1593785: TRACE_STAMPED, 1593709: TRACE_UNSTAMPED}
+    traces = {903829: TRACE_STAMPED, 903785: TRACE_STAMPED, 903709: TRACE_UNSTAMPED}
     transport = jobs_routes(pages, traces)
-    report = call(gitlabread.ci_trace, transport, name="compile on element", last=3, sections=True)
+    report = call(gitlabread.ci_trace, transport, name="BUILD-APP", last=3, sections=True)
 
     assert report["ok"] is True, report
     assert report["selection"] == {"last": 3} and report["count"] == 3
     assert report["name"] == COMPILE, "имя - как его зовёт GitLab, а не как набрано"
-    assert [row["id"] for row in report["jobs"]] == [1593829, 1593785, 1593709]
+    assert [row["id"] for row in report["jobs"]] == [903829, 903785, 903709]
     first = report["jobs"][0]
     assert first["runner"] == "runner-01.example.com (gitlab-runner 19.2.1)" and first["stamped"] is True
     assert first["sections"]["archive_cache"] == 130
@@ -1283,7 +1283,7 @@ def test_the_last_successful_jobs_of_a_name_are_timed_one_by_one_and_summed_up()
     # Second page is fetched to complete the sample; third page is not needed.
     listed = [call["url"] for call in transport.calls if "/jobs?" in call["url"]]
     assert len(listed) == 2 and "scope=success" in listed[0]
-    assert not any("/jobs/1593704/trace" in call["url"] for call in transport.calls)
+    assert not any("/jobs/903704/trace" in call["url"] for call in transport.calls)
 
 
 def test_the_period_summary_stops_at_its_start_and_names_only_the_jobs():
@@ -1291,12 +1291,12 @@ def test_the_period_summary_stops_at_its_start_and_names_only_the_jobs():
     return only job IDs without per-job text lines.
     """
     pages = [[
-        compile_job(1593829, "2026-09-25T03:09:02.000+03:00"),
-        compile_job(1593709, "2026-09-24T23:46:15.000+03:00"),
-        compile_job(1592690, "2026-09-24T12:39:12.000+03:00"),
-        compile_job(1591354, "2026-09-23T21:00:00.000+03:00"),
-    ], [compile_job(1591000, "2026-09-23T10:00:00.000+03:00")]]
-    traces = {1593709: TRACE_UNSTAMPED, 1592690: TRACE_STAMPED}
+        compile_job(903829, "2026-09-25T03:09:02.000+03:00"),
+        compile_job(903709, "2026-09-24T23:46:15.000+03:00"),
+        compile_job(902690, "2026-09-24T12:39:12.000+03:00"),
+        compile_job(901354, "2026-09-23T21:00:00.000+03:00"),
+    ], [compile_job(901000, "2026-09-23T10:00:00.000+03:00")]]
+    traces = {903709: TRACE_UNSTAMPED, 902690: TRACE_STAMPED}
     transport = jobs_routes(pages, traces)
     report = call(
         gitlabread.ci_trace, transport, name=COMPILE, sections=True,
@@ -1304,7 +1304,7 @@ def test_the_period_summary_stops_at_its_start_and_names_only_the_jobs():
     )
 
     assert report["ok"] is True, report
-    assert report["jobs"] == [1593709, 1592690] and report["count"] == 2
+    assert report["jobs"] == [903709, 902690] and report["count"] == 2
     assert "--last" in report["jobs-note"]
     assert report["selection"] == {
         "since": "2026-09-24T00:00:00+03:00", "until": "2026-09-25T00:00:00+03:00",
@@ -1314,19 +1314,19 @@ def test_the_period_summary_stops_at_its_start_and_names_only_the_jobs():
 
 def test_an_unread_trace_is_named_and_the_rest_is_still_summed_up():
     pages = [[
-        compile_job(1593829, "2026-09-25T03:09:02.000+03:00"),
-        compile_job(1593785, "2026-09-25T02:47:36.000+03:00"),
+        compile_job(903829, "2026-09-25T03:09:02.000+03:00"),
+        compile_job(903785, "2026-09-25T02:47:36.000+03:00"),
     ]]
-    transport = jobs_routes(pages, {1593785: TRACE_STAMPED})
-    transport.routes.insert(0, ["GET", "/jobs/1593829/trace", [(404, {"message": "404 Not found"})]])
+    transport = jobs_routes(pages, {903785: TRACE_STAMPED})
+    transport.routes.insert(0, ["GET", "/jobs/903829/trace", [(404, {"message": "404 Not found"})]])
     report = call(gitlabread.ci_trace, transport, name=COMPILE, last=2, sections=True)
 
     assert report["ok"] is True and report["count"] == 1
-    assert report["unread"][0]["id"] == 1593829 and "404" in report["unread"][0]["error"]
+    assert report["unread"][0]["id"] == 903829 and "404" in report["unread"][0]["error"]
 
 
 def test_an_unknown_name_names_what_the_project_runs():
-    pages = [[compile_job(1593828, "2026-09-25T03:09:01.000+03:00", name="code-lint")]]
+    pages = [[compile_job(903828, "2026-09-25T03:09:01.000+03:00", name="code-lint")]]
     report = call(gitlabread.ci_trace, jobs_routes(pages, {}), name="Compile", last=5, sections=True)
 
     assert report["ok"] is False

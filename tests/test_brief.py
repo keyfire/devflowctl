@@ -140,10 +140,10 @@ def test_a_failed_step_brings_its_message_and_its_jobs():
                 "message": "пайплайн 172700 у головы 4f59c76c в состоянии \"failed\"",
                 "failed-jobs": [
                     {
-                        "name": "English to S3",
+                        "name": "deploy-preview",
                         "stage": "deploy",
                         "failure-reason": "script_failure",
-                        "url": "https://git.example.com/acme/web/-/jobs/1500910",
+                        "url": "https://git.example.com/acme/web/-/jobs/900910",
                         "log-tail": ["ERROR: Job failed"],
                     }
                 ],
@@ -156,7 +156,7 @@ def test_a_failed_step_brings_its_message_and_its_jobs():
     details = [row for row in rows if row.startswith(brief.INDENT)]
     assert len(details) == 2
     assert "в состоянии" in details[0]
-    assert "джоба English to S3 (deploy): script_failure" in details[1]
+    assert "джоба deploy-preview (deploy): script_failure" in details[1]
     # The log tail is omitted from the summary because it is long and lives in JSON.
     assert not any("ERROR: Job failed" in row for row in rows)
     assert "итог: остановлено на шаге pipeline" in rows
@@ -266,18 +266,18 @@ PROFILE_CARD = {
     "source": "встроенный профиль example (свой контур – --profile <файл.toml>)",
     "path": "",
     "projects": ["WEB", "APP", "SA", "STL", "LIBEXT"],
-    "stages": {"53": "200053", "54": "200054"},
+    "stages": {"2026.1": "200053", "2026.2": "200054"},
 }
 PROJECT_CARD = {
     "key": "WEB",
     "described": True,
-    "jira-id": 11202,
+    "jira-id": 10200,
     "done-status": ["Готово"],
     "gitlab-project": "acme/web",
     "target": "master",
-    "confluence-space": "ACMEProduct",
+    "confluence-space": "DOCS",
     "issue-type-id": "10001",
-    "stage": "54",
+    "stage": "2026.2",
     "document-template": "200100",
 }
 
@@ -292,7 +292,7 @@ def full_closing(**changes) -> dict:
         "failed-allowed": [],
         "running": [],
         "ok": True,
-        "names": ["code-lint", "Compile on Element", "English to S3"],
+        "names": ["code-lint", "build-app", "deploy-preview"],
     }
     steps[1]["branch"] = {"local-sha": "4f59c76c" * 5, "remote-sha": "4f59c76c" * 5, "pushed": True}
     report = {
@@ -467,11 +467,11 @@ def test_a_stopped_step_keeps_its_message_and_its_jobs_without_the_log():
         "message": "пайплайн 172700 у головы 4f59c76c в состоянии \"failed\"",
         "failed-jobs": [
             {
-                "id": 1500910,
-                "name": "English to S3",
+                "id": 900910,
+                "name": "deploy-preview",
                 "stage": "deploy",
                 "failure-reason": "script_failure",
-                "url": "https://git.example.com/acme/web/-/jobs/1500910",
+                "url": "https://git.example.com/acme/web/-/jobs/900910",
                 "log-tail": ["ERROR: Job failed"] * 30,
             }
         ],
@@ -484,11 +484,11 @@ def test_a_stopped_step_keeps_its_message_and_its_jobs_without_the_log():
     assert row["message"] == failed["message"] and row["fact"] == "конвейер 172700 failed, джоб 3"
     assert row["failed-jobs"] == [
         {
-            "id": 1500910,
-            "name": "English to S3",
+            "id": 900910,
+            "name": "deploy-preview",
             "stage": "deploy",
             "reason": "script_failure",
-            "url": "https://git.example.com/acme/web/-/jobs/1500910",
+            "url": "https://git.example.com/acme/web/-/jobs/900910",
         }
     ]
     assert answer["stopped-at"] == "pipeline" and answer["ok"] is False
@@ -517,7 +517,7 @@ def test_the_page_answer_counts_the_headings_and_keeps_what_was_read():
         "ok": True,
         "id": "200156",
         "title": "Описание задачи",
-        "space": "ACMEProduct",
+        "space": "DOCS",
         "version": 4,
         "version-by": "alice",
         "parent": "200100",
@@ -552,7 +552,7 @@ def test_the_template_answer_keeps_its_name_and_the_listing_stays_whole():
         "name": "Описание задачи",
         "description": "Заполняется перед передачей задачи на тестирование.",
         "type": "page",
-        "space": "ACMEProduct",
+        "space": "DOCS",
         "labels": [],
         "url": "https://wiki.example.com/pages/templates2/viewpagetemplate.action?entityId=10020",
         "length": 5080,
@@ -566,7 +566,7 @@ def test_the_template_answer_keeps_its_name_and_the_listing_stays_whole():
         "template": "10020",
         "name": "Описание задачи",
         "description": "Заполняется перед передачей задачи на тестирование.",
-        "space": "ACMEProduct",
+        "space": "DOCS",
         "url": "https://wiki.example.com/pages/templates2/viewpagetemplate.action?entityId=10020",
         "length": 5080,
         "headings-count": 1,
@@ -593,9 +593,9 @@ def test_the_publish_answer_is_the_verdict_the_versions_the_check_and_the_link()
         "length": 5120,
         "headings": [{"level": 1, "text": f"Раздел {number}"} for number in range(24)],
         "typography": {"ok": True, "problems": [], "warnings": [], "unknown-entities": []},
-        "space": "ACMEProduct",
+        "space": "DOCS",
         "page": {
-            "id": "200236", "title": "WEB-236 Разнесение", "space": "ACMEProduct",
+            "id": "200236", "title": "WEB-236 Разнесение", "space": "DOCS",
             "version": 5, "version-by": "alice", "parent": "200053", "url": "новый",
         },
         "title": "WEB-236 Разнесение",
@@ -677,8 +677,8 @@ CI_JOBS_RUNNING = {
     "ok": True,
     "pipeline": {"id": 172614, "status": "running"},
     "jobs": [
-        {"id": 1500909, "name": "code-lint", "status": "success", "duration": 12.3},
-        {"id": 1500910, "name": "Test:flow", "status": "running", "duration": None},
+        {"id": 900909, "name": "code-lint", "status": "success", "duration": 12.3},
+        {"id": 900910, "name": "Test:flow", "status": "running", "duration": None},
     ],
     "summary": {"total": 2, "failed": [], "failed-allowed": [], "running": [], "ok": False},
     "verdict": "джобы ещё идут: Test:flow",
@@ -690,8 +690,8 @@ CI_JOBS_GREEN = {
     "ok": True,
     "pipeline": {"id": 172605, "status": "success"},
     "jobs": [
-        {"id": 1500909, "name": "code-lint", "status": "success", "duration": 12.3},
-        {"id": 1500911, "name": "Test:flow", "status": "success", "duration": 245.0},
+        {"id": 900909, "name": "code-lint", "status": "success", "duration": 12.3},
+        {"id": 900911, "name": "Test:flow", "status": "success", "duration": 245.0},
     ],
     "summary": {"total": 2, "failed": [], "failed-allowed": [], "running": [], "ok": True},
     "verdict": "",
@@ -703,14 +703,14 @@ CI_JOBS_FAILED = {
     "ok": True,
     "pipeline": {"id": 172614, "status": "failed"},
     "jobs": [
-        {"id": 1500909, "name": "code-lint", "status": "success", "duration": 12.3},
+        {"id": 900909, "name": "code-lint", "status": "success", "duration": 12.3},
         {
-            "id": 1500910, "name": "Test:flow", "status": "failed", "duration": 128.0,
+            "id": 900910, "name": "Test:flow", "status": "failed", "duration": 128.0,
             "failure-reason": "script_failure",
         },
     ],
     "summary": {
-        "total": 2, "failed": [{"id": 1500910, "name": "Test:flow"}], "failed-allowed": [],
+        "total": 2, "failed": [{"id": 900910, "name": "Test:flow"}], "failed-allowed": [],
         "running": [], "ok": False,
     },
     "verdict": "упали джобы – Test:flow (test): script_failure",
@@ -746,7 +746,7 @@ def test_ci_jobs_brief_of_a_failed_pipeline_names_the_job_id_for_ci_trace():
     job_rows = lines[1:]
     failed_rows = [row for row in job_rows if row.startswith("Test:flow")]
     assert len(failed_rows) == 1
-    assert failed_rows[0] == "Test:flow – failed – 128с – ci-trace --job 1500910"
+    assert failed_rows[0] == "Test:flow – failed – 128с – ci-trace --job 900910"
 
 
 def test_ci_jobs_brief_of_a_refusal_falls_back_to_the_plain_form():
@@ -769,11 +769,11 @@ def test_ci_jobs_answer_keeps_the_pipeline_and_short_job_cards():
     assert answer["pipeline"] == {"id": 172614, "status": "failed"}
     assert [job["name"] for job in answer["jobs"]] == ["code-lint", "Test:flow"]
     assert answer["jobs"][1] == {
-        "id": 1500910, "name": "Test:flow", "status": "failed", "duration": 128.0,
+        "id": 900910, "name": "Test:flow", "status": "failed", "duration": 128.0,
         "failure-reason": "script_failure",
     }
     # A job with no failure reason (did not fail) omits the field instead of emitting\n`null`.
-    assert answer["jobs"][0] == {"id": 1500909, "name": "code-lint", "status": "success", "duration": 12.3}
+    assert answer["jobs"][0] == {"id": 900909, "name": "code-lint", "status": "success", "duration": 12.3}
     assert answer["message"] == CI_JOBS_FAILED["message"]
     # `verdict` is omitted from the response: `message` already includes it in text\n(see
     # `gitlabread.ci_jobs`), and job cards name the failed job; a separate field\nwould
@@ -788,7 +788,7 @@ def test_ci_jobs_answer_keeps_the_pipeline_and_short_job_cards():
 def test_ci_jobs_answer_drops_the_empty_duration_of_a_running_job():
     answer = brief.ci_jobs_answer(CI_JOBS_RUNNING, "ci-jobs")
     running_job = answer["jobs"][1]
-    assert running_job == {"id": 1500910, "name": "Test:flow", "status": "running"}
+    assert running_job == {"id": 900910, "name": "Test:flow", "status": "running"}
     assert "duration" not in running_job and "failure-reason" not in running_job
 
 
@@ -926,12 +926,12 @@ def test_issue_answer_collapses_custom_fields_and_keeps_editmeta():
         "summary": "Задача",
         "remote-links": REMOTE_LINKS_MIX,
         "custom-fields": {
-            "customfield_10702": {"name": "Плановые трудозатраты, дни", "value": 5.0},
-            "customfield_10102": {"name": "Команда", "value": "Платформа"},
+            "customfield_10072": {"name": "Плановые трудозатраты, дни", "value": 5.0},
+            "customfield_10021": {"name": "Команда", "value": "Платформа"},
         },
         "editmeta": [
             {
-                "id": "customfield_10702",
+                "id": "customfield_10072",
                 "name": "Плановые трудозатраты, дни",
                 "required": False,
                 "settable": True,
@@ -1248,8 +1248,8 @@ def test_transitions_brief_and_compact_answer_show_required_fields_and_open_subt
 
 
 COMMENT_URL = (
-    "https://issues.example.com/browse/WEB-35?focusedCommentId=147940&page=com.atlassian.jira.plugin."
-    "system.issuetabpanels%3Acomment-tabpanel#comment-147940"
+    "https://issues.example.com/browse/WEB-35?focusedCommentId=50040&page=com.atlassian.jira.plugin."
+    "system.issuetabpanels%3Acomment-tabpanel#comment-50040"
 )
 COMMENTED = {
     "ok": True,
@@ -1262,7 +1262,7 @@ COMMENTED = {
     "current": {"key": "WEB-35", "summary": "Тема", "status": "Сделать", "status-id": "10700",
                 "type": "Задача"},
     "comments-before": 1,
-    "comment": {"id": "147940", "author": "alice", "created": "2026-09-19T12:00:00.000+0000",
+    "comment": {"id": "50040", "author": "alice", "created": "2026-09-19T12:00:00.000+0000",
                 "url": COMMENT_URL},
     "status": "added",
     "verified": True,
@@ -1273,7 +1273,7 @@ COMMENTED = {
 def test_the_comment_answer_is_the_verdict_and_the_comment_card():
     assert brief.comment_answer(COMMENTED, "issue-comment") == {
         "ok": True, "mode": "apply", "issue": "WEB-35", "status": "added", "verified": True,
-        "comment": {"id": "147940", "url": COMMENT_URL},
+        "comment": {"id": "50040", "url": COMMENT_URL},
     }
     already = {key: value for key, value in COMMENTED.items() if key != "verified"}
     already.update(
@@ -1281,7 +1281,7 @@ def test_the_comment_answer_is_the_verdict_and_the_comment_card():
     )
     assert brief.comment_answer(already, "issue-comment") == {
         "ok": True, "mode": "apply", "issue": "WEB-35", "status": "skip", "already": True,
-        "comment": {"id": "147940", "url": COMMENT_URL},
+        "comment": {"id": "50040", "url": COMMENT_URL},
     }
     planned = {
         key: value for key, value in COMMENTED.items() if key not in ("comment", "verified")
@@ -1302,9 +1302,9 @@ CREATED = {
     "summary": "Тема",
     "type": {"id": "10001", "name": "Задача", "subtask": False},
     "required": [{"id": "summary", "name": "Тема", "source": "экран создания"}],
-    "fields": {"summary": "Тема", "Этап релиза": "53"},
+    "fields": {"summary": "Тема", "Этап релиза": "2026.1"},
     "role-fields": {
-        "stage": {"id": "customfield_10701", "name": "Этап релиза", "value": "53"},
+        "stage": {"id": "customfield_10071", "name": "Этап релиза", "value": "2026.1"},
     },
     "issue": "APP-35",
     "key": "APP-35",

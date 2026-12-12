@@ -1022,13 +1022,13 @@ CONFLUENCE_COMMENTS = Spec(
     arguments=[
         Option(
             "page",
-            help="идентификатор страницы Confluence, например 150612516 (принимается и ключом --page или --page-id)",
+            help="идентификатор страницы Confluence, например 200516 (принимается и ключом --page или --page-id)",
             required=True,
             cli_alias="--page",
         ),
         Option(
             "--page-id",
-            help="синоним page: идентификатор страницы Confluence, например 150612516",
+            help="синоним page: идентификатор страницы Confluence, например 200516",
             alias_of="page",
         ),
         Option(
@@ -1609,7 +1609,7 @@ CONFLUENCE_SEARCH = Spec(
         Option(
             "--cql",
             help=(
-                "явный запрос CQL, например 'space = \"ACMEProduct\" AND title ~ \"Этап\"' "
+                "явный запрос CQL, например 'space = \"DOCS\" AND title ~ \"Релиз\"' "
                 "(не сочетается с --title / --text / --space)"
             ),
         ),

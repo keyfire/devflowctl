@@ -141,17 +141,17 @@ def test_custom_field_value_formats_scalars_dicts_and_lists():
     assert jira.custom_field_value(5.0) == 5.0
     assert jira.custom_field_value(0) == 0
     assert jira.custom_field_value(False) is False
-    assert jira.custom_field_value({"value": "54", "id": "101", "disabled": False}) == "54"
+    assert jira.custom_field_value({"value": "2026.2", "id": "101", "disabled": False}) == "2026.2"
     assert jira.custom_field_value(
         {"value": "Платформа", "child": {"value": "Acme Runtime"}}
     ) == "Платформа / Acme Runtime"
     assert jira.custom_field_value(
         {"name": "alice", "displayName": "Иванов Алексей", "emailAddress": "alice@example.com"}
     ) == "Иванов Алексей (alice)"
-    assert jira.custom_field_value({"name": "1.1.57", "id": "202"}) == "1.1.57"
+    assert jira.custom_field_value({"name": "1.0.2", "id": "202"}) == "1.0.2"
     assert jira.custom_field_value(
-        [{"value": "53"}, {"value": "54"}, {"value": None}, ""]
-    ) == ["53", "54"]
+        [{"value": "2026.1"}, {"value": "2026.2"}, {"value": None}, ""]
+    ) == ["2026.1", "2026.2"]
     assert jira.custom_field_value([None, "  ", {}]) is None
 
 
@@ -159,36 +159,36 @@ def test_custom_fields_keeps_only_non_empty_customfield_entries_with_human_names
     data = {
         "fields": {
             "summary": "Обычное поле",
-            "customfield_10702": 3.5,
-            "customfield_10102": {"value": "Портал Acme", "id": "901"},
-            "customfield_10701": [{"value": "53"}, {"value": "54"}],
+            "customfield_10072": 3.5,
+            "customfield_10021": {"value": "Портал Acme", "id": "901"},
+            "customfield_10071": [{"value": "2026.1"}, {"value": "2026.2"}],
             "customfield_10999": None,
             "customfield_10998": "   ",
             "customfield_10997": [],
             "customfield_10800": "без имени в names",
         },
         "names": {
-            "customfield_10702": "Плановые трудозатраты, дни",
-            "customfield_10102": "Команда",
-            "customfield_10701": "Этап релиза",
+            "customfield_10072": "Плановые трудозатраты, дни",
+            "customfield_10021": "Команда",
+            "customfield_10071": "Этап релиза",
         },
     }
     found = jira.custom_fields(data)
     assert list(found) == [
-        "customfield_10102",
-        "customfield_10701",
-        "customfield_10702",
+        "customfield_10021",
+        "customfield_10071",
+        "customfield_10072",
         "customfield_10800",
     ]
-    assert found["customfield_10702"] == {"name": "Плановые трудозатраты, дни", "value": 3.5}
-    assert found["customfield_10102"] == {"name": "Команда", "value": "Портал Acme"}
-    assert found["customfield_10701"] == {"name": "Этап релиза", "value": ["53", "54"]}
+    assert found["customfield_10072"] == {"name": "Плановые трудозатраты, дни", "value": 3.5}
+    assert found["customfield_10021"] == {"name": "Команда", "value": "Портал Acme"}
+    assert found["customfield_10071"] == {"name": "Этап релиза", "value": ["2026.1", "2026.2"]}
     assert found["customfield_10800"] == {"name": "customfield_10800", "value": "без имени в names"}
 
 
 def test_editmeta_fields_builds_compact_sorted_descriptors():
     raw = {
-        "customfield_10702": {
+        "customfield_10072": {
             "name": "Плановые трудозатраты, дни",
             "required": False,
             "operations": ["set"],
@@ -209,7 +209,7 @@ def test_editmeta_fields_builds_compact_sorted_descriptors():
         },
     }
     rows = jira.editmeta_fields(raw)
-    assert [row["id"] for row in rows] == ["comment", "components", "customfield_10702"]
+    assert [row["id"] for row in rows] == ["comment", "components", "customfield_10072"]
     assert rows[0] == {
         "id": "comment",
         "name": "Комментарий",
@@ -230,7 +230,7 @@ def test_editmeta_fields_builds_compact_sorted_descriptors():
         "allowed-count": 2,
     }
     assert rows[2] == {
-        "id": "customfield_10702",
+        "id": "customfield_10072",
         "name": "Плановые трудозатраты, дни",
         "required": False,
         "settable": True,

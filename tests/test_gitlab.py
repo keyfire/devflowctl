@@ -232,14 +232,14 @@ def test_jobs_in_progress_name_the_running_job_and_its_time_first():
     now = gitlab.parse_time("2026-09-25T10:10:00Z")
     jobs = [
         {"name": "lint", "status": "success", "duration": 30.0},
-        {"name": "Docs to S3", "status": "pending"},
-        {"name": "Compile on Element", "status": "running", "started_at": "2026-09-25T10:02:30Z"},
+        {"name": "deploy-docs", "status": "pending"},
+        {"name": "build-app", "status": "running", "started_at": "2026-09-25T10:02:30Z"},
         {"name": "test", "status": "running", "duration": 95.5},
     ]
     assert gitlab.jobs_in_progress(jobs, now=now) == [
-        {"name": "Compile on Element", "status": "running", "seconds": 450.0},
+        {"name": "build-app", "status": "running", "seconds": 450.0},
         {"name": "test", "status": "running", "seconds": 95.5},
-        {"name": "Docs to S3", "status": "pending", "seconds": None},
+        {"name": "deploy-docs", "status": "pending", "seconds": None},
     ]
     assert gitlab.jobs_in_progress(None) == []
 
@@ -257,7 +257,7 @@ def test_pipeline_jobs_are_read_from_all_the_pages():
         "GET", "/pipelines/165901/jobs",
         [(200, first, {"X-Next-Page": "2"}), (200, [JOB_FAILED], {"X-Next-Page": ""})],
     )
-    jobs = gitlab.pipeline_jobs(client(transport), 209, 165901)
+    jobs = gitlab.pipeline_jobs(client(transport), 4242, 165901)
     assert len(jobs) == gitlab.PER_PAGE + 1 and jobs[-1]["id"] == JOB_FAILED["id"]
     urls = [c["url"] for c in transport.calls]
     assert "page=1" in urls[0] and "page=2" in urls[1] and all("per_page=100" in u for u in urls)
@@ -307,10 +307,10 @@ def test_a_404_is_explained_by_the_word_in_the_server_message():
 
 
 def test_job_trace_is_asked_as_plain_text():
-    transport = RouteTransport().add("GET", "/jobs/1500910/trace", 200, JOB_TRACE)
-    text, reply = gitlab.job_trace(client(transport), 209, 1500910)
+    transport = RouteTransport().add("GET", "/jobs/900910/trace", 200, JOB_TRACE)
+    text, reply = gitlab.job_trace(client(transport), 4242, 900910)
     assert reply.ok and "ERROR: Job failed" in text
-    assert transport.calls[-1]["url"].endswith("/projects/209/jobs/1500910/trace")
+    assert transport.calls[-1]["url"].endswith("/projects/4242/jobs/900910/trace")
 
 
 # -- MR readiness ---------------------------------------------------------------
@@ -471,24 +471,24 @@ def test_missing_branch_is_none_not_an_exception():
     exist rather than raise.
     """
     transport = RouteTransport().add("GET", "/branches/", 404, {"message": "404 Branch Not Found"})
-    assert gitlab.branch(client(transport), 209, "feature/WEB-9999") is None
+    assert gitlab.branch(client(transport), 4242, "feature/WEB-9999") is None
 
 
 def test_branch_head_is_the_commit_of_the_branch():
     """The branch HEAD is the anchor for the pipeline step, and it is queried from the branch."""
     transport = RouteTransport().add("GET", "/repository/branches", 200, branch_card(HEAD_SHA))
-    assert gitlab.branch_head(client(transport), 209, BRANCH) == HEAD_SHA
+    assert gitlab.branch_head(client(transport), 4242, BRANCH) == HEAD_SHA
 
 
 def test_a_deleted_branch_has_no_head_and_that_is_an_answer():
     """GitLab deletes the branch after merge: 404 is an expected result, not an error."""
     transport = RouteTransport().add("GET", "/repository/branches", 404, {"message": "404"})
-    assert gitlab.branch_head(client(transport), 209, BRANCH) == ""
+    assert gitlab.branch_head(client(transport), 4242, BRANCH) == ""
 
 
 def test_merge_request_commits_are_asked_of_the_mr():
     transport = RouteTransport().add("GET", "/commits", 200, [COMMIT_SKIP_CI])
-    found, _, complete = gitlab.merge_request_commits(client(transport), 209, 62)
+    found, _, complete = gitlab.merge_request_commits(client(transport), 4242, 62)
     assert [c["id"] for c in found] == [HEAD_SHA] and complete is True
     assert "/merge_requests/62/commits" in transport.calls[-1]["url"]
 
@@ -496,7 +496,7 @@ def test_merge_request_commits_are_asked_of_the_mr():
 def test_pipelines_are_searched_by_sha_not_by_branch_name():
     """An MR pipeline lives on ref refs/merge-requests/..., so look it up by sha."""
     transport = RouteTransport().add("GET", "/pipelines", 200, [PIPELINE_SUCCESS])
-    gitlab.pipelines_for_sha(client(transport), 209, HEAD_SHA)
+    gitlab.pipelines_for_sha(client(transport), 4242, HEAD_SHA)
     assert f"sha={HEAD_SHA}" in transport.calls[-1]["url"]
 
 
@@ -507,7 +507,7 @@ def test_mr_diffs_are_asked_of_the_new_method_and_give_paths():
     transport = RouteTransport().add(
         "GET", "/diffs", 200, [{"old_path": "acme/tasks/Главная.py", "new_path": "acme/tasks/Главная.py"}]
     )
-    found, reply, complete = gitlab.merge_request_diffs(client(transport), 209, 62)
+    found, reply, complete = gitlab.merge_request_diffs(client(transport), 4242, 62)
     assert "/merge_requests/62/diffs" in transport.calls[-1]["url"]
     assert reply.ok and complete is True
     assert gitlab.diff_paths(found) == ["acme/tasks/Главная.py"]
@@ -528,7 +528,7 @@ def test_a_renamed_file_counts_under_both_names():
 
 def test_merge_sends_sha_as_a_race_guard():
     transport = RouteTransport().add("PUT", "/merge", 200, MR_MERGED)
-    gitlab.accept(client(transport), 209, 62, sha=HEAD_SHA)
+    gitlab.accept(client(transport), 4242, 62, sha=HEAD_SHA)
     assert HEAD_SHA.encode() in transport.calls[-1]["data"]
 
 
@@ -546,26 +546,26 @@ def test_merge_sends_sha_as_a_race_guard():
 
 def test_strict_off_by_default_keeps_the_old_silence():
     transport = RouteTransport().add("GET", "/merge_requests", 401, {"message": "401"})
-    assert gitlab.merge_requests(client(transport), 209, BRANCH) == []
+    assert gitlab.merge_requests(client(transport), 4242, BRANCH) == []
     transport = RouteTransport().add("GET", "/merge_requests/62", 404, {"message": "404"})
-    assert gitlab.merge_request(client(transport), 209, 62) is None
+    assert gitlab.merge_request(client(transport), 4242, 62) is None
     transport = RouteTransport().add("GET", "/pipelines", 500, {"message": "500"})
-    assert gitlab.pipelines_for_sha(client(transport), 209, HEAD_SHA) == []
+    assert gitlab.pipelines_for_sha(client(transport), 4242, HEAD_SHA) == []
 
 
 def test_strict_raises_at_once_on_401_and_403_for_all_three_readers():
     for status in (401, 403):
         transport = RouteTransport().add("GET", "/merge_requests", status, {"message": str(status)})
         with pytest.raises(GitLabRefusal, match=str(status)):
-            gitlab.merge_requests(client(transport), 209, BRANCH, strict=True)
+            gitlab.merge_requests(client(transport), 4242, BRANCH, strict=True)
         transport = RouteTransport().add(
             "GET", "/merge_requests/62", status, {"message": str(status)}
         )
         with pytest.raises(GitLabRefusal, match=str(status)):
-            gitlab.merge_request(client(transport), 209, 62, strict=True)
+            gitlab.merge_request(client(transport), 4242, 62, strict=True)
         transport = RouteTransport().add("GET", "/pipelines", status, {"message": str(status)})
         with pytest.raises(GitLabRefusal, match=str(status)):
-            gitlab.pipelines_for_sha(client(transport), 209, HEAD_SHA, strict=True)
+            gitlab.pipelines_for_sha(client(transport), 4242, HEAD_SHA, strict=True)
 
 
 def test_strict_raises_not_found_when_the_project_or_the_mr_is_gone():
@@ -575,14 +575,14 @@ def test_strict_raises_not_found_when_the_project_or_the_mr_is_gone():
     """
     transport = RouteTransport().add("GET", "/merge_requests/62", 404, {"message": "404 Not Found"})
     with pytest.raises(GitLabRefusal, match="62"):
-        gitlab.merge_request(client(transport), 209, 62, strict=True)
+        gitlab.merge_request(client(transport), 4242, 62, strict=True)
     transport = RouteTransport().add(
         "GET", "/merge_requests", 404, {"message": "404 Project Not Found"}
     )
     with pytest.raises(GitLabRefusal, match="404"):
-        gitlab.merge_requests(client(transport), 209, BRANCH, strict=True)
+        gitlab.merge_requests(client(transport), 4242, BRANCH, strict=True)
     transport = RouteTransport().add("GET", "/pipelines", 404, {"message": "404"})
-    assert gitlab.pipelines_for_sha(client(transport), 209, HEAD_SHA, strict=True) == []
+    assert gitlab.pipelines_for_sha(client(transport), 4242, HEAD_SHA, strict=True) == []
 
 
 def test_a_deleted_mr_still_answers_with_an_empty_list_not_404():
@@ -591,7 +591,7 @@ def test_a_deleted_mr_still_answers_with_an_empty_list_not_404():
     indistinguishable here.
     """
     transport = RouteTransport().add("GET", "/merge_requests", 200, [])
-    assert gitlab.merge_requests(client(transport), 209, BRANCH, strict=True) == []
+    assert gitlab.merge_requests(client(transport), 4242, BRANCH, strict=True) == []
 
 
 def test_strict_5xx_is_its_own_class_not_a_refusal_and_not_a_plain_transport_error():
@@ -601,7 +601,7 @@ def test_strict_5xx_is_its_own_class_not_a_refusal_and_not_a_plain_transport_err
     """
     transport = RouteTransport().add("GET", "/merge_requests/62", 503, {"message": "503"})
     with pytest.raises(GitLabServerError) as error:
-        gitlab.merge_request(client(transport), 209, 62, strict=True)
+        gitlab.merge_request(client(transport), 4242, 62, strict=True)
     assert isinstance(error.value, TransportError)
     assert not isinstance(error.value, GitLabRefusal)
 
@@ -609,11 +609,11 @@ def test_strict_5xx_is_its_own_class_not_a_refusal_and_not_a_plain_transport_err
 def test_strict_empty_successful_answer_still_means_not_yet():
     """200 with an empty body means "not ready yet", unchanged under strict."""
     transport = RouteTransport().add("GET", "/merge_requests", 200, [])
-    assert gitlab.merge_requests(client(transport), 209, BRANCH, strict=True) == []
+    assert gitlab.merge_requests(client(transport), 4242, BRANCH, strict=True) == []
     transport = RouteTransport().add("GET", "/merge_requests/62", 200, None)
-    assert gitlab.merge_request(client(transport), 209, 62, strict=True) is None
+    assert gitlab.merge_request(client(transport), 4242, 62, strict=True) is None
     transport = RouteTransport().add("GET", "/pipelines", 200, [])
-    assert gitlab.pipelines_for_sha(client(transport), 209, HEAD_SHA, strict=True) == []
+    assert gitlab.pipelines_for_sha(client(transport), 4242, HEAD_SHA, strict=True) == []
 
 
 # -- transport: transient network errors ---------------------------------------
@@ -641,7 +641,7 @@ def test_a_blinking_host_is_retried_not_reported_as_a_failure():
         base="https://git.example.com/api/v4", transport=transport,
         retry_pause=7.0, sleep=paused.append,
     )
-    reply = api.get("/projects/209/pipelines")
+    reply = api.get("/projects/4242/pipelines")
     assert reply.ok
     assert transport.attempts == 2  # initial attempt plus one retry
     assert paused == [7.0]  # delay between attempts comes from config
@@ -655,7 +655,7 @@ def test_a_host_that_is_really_down_still_fails():
         base="https://git.example.com/api/v4", transport=transport, retries=2, sleep=lambda _: None,
     )
     with pytest.raises(TransportError):
-        api.get("/projects/209/pipelines")
+        api.get("/projects/4242/pipelines")
     assert transport.attempts == 3  # initial attempt plus two retries, then fail
 
 
@@ -680,7 +680,7 @@ def test_mr_creation_survives_the_race_with_branch_indexing():
     paused = []
 
     created, reply = gitlab.create_merge_request(
-        _api(transport), 209, source="feature/WEB-111", target="master", title="Тема",
+        _api(transport), 4242, source="feature/WEB-111", target="master", title="Тема",
         pause=5.0, sleep=paused.append,
     )
 
@@ -698,7 +698,7 @@ def test_a_refusal_on_the_merits_is_not_retried():
     paused = []
 
     created, reply = gitlab.create_merge_request(
-        _api(transport), 209, source="feature/WEB-111", target="master", title="Тема",
+        _api(transport), 4242, source="feature/WEB-111", target="master", title="Тема",
         sleep=paused.append,
     )
 
@@ -712,7 +712,7 @@ def test_the_race_retry_is_finite():
     transport = RouteTransport().add("POST", "/merge_requests", 400, _BRANCH_NOT_INDEXED)
 
     created, reply = gitlab.create_merge_request(
-        _api(transport), 209, source="feature/нет-такой", target="master", title="Тема",
+        _api(transport), 4242, source="feature/нет-такой", target="master", title="Тема",
         retries=2, pause=0.0, sleep=lambda _: None,
     )
 
@@ -729,21 +729,21 @@ def test_mr_creation_diagnostic_switches_to_project_id_and_records_verdict():
         RouteTransport()
         .add("POST", "/projects/acme%2Fweb/merge_requests", 400, _BRANCH_NOT_INDEXED)
         .add("GET", "/projects/acme%2Fweb?", 200, {
-            "id": 209,
+            "id": 4242,
             "path_with_namespace": "acme/web",
             "web_url": "https://git.example.com/acme/web",
         })
         .add("GET", "/projects/acme%2Fweb", 200, {
-            "id": 209,
+            "id": 4242,
             "path_with_namespace": "acme/web",
             "web_url": "https://git.example.com/acme/web",
         })
-        .add("GET", "/projects/209/merge_requests", 200, [])
-        .add("GET", "/projects/209/repository/branches/feature%2FWEB-474", 200, {
+        .add("GET", "/projects/4242/merge_requests", 200, [])
+        .add("GET", "/projects/4242/repository/branches/feature%2FWEB-474", 200, {
             "name": "feature/WEB-474",
             "commit": {"id": sha},
         })
-        .add("POST", "/projects/209/merge_requests", 201, _CREATED_MR)
+        .add("POST", "/projects/4242/merge_requests", 201, _CREATED_MR)
     )
     diag = {}
     logs = []
@@ -755,12 +755,12 @@ def test_mr_creation_diagnostic_switches_to_project_id_and_records_verdict():
 
     assert created == _CREATED_MR and reply.ok
     assert diag["project-requested"] == "acme/web"
-    assert diag["project-used"] == "209"
-    assert diag["project-resolved"]["id"] == 209
+    assert diag["project-used"] == "4242"
+    assert diag["project-resolved"]["id"] == 4242
     assert diag["api-branch-sha"] == sha
     assert diag["verdict"] == "confirmed-mismatch"
-    assert diag["attempts"][0]["switched-to-project"] == "209"
-    assert any("ID проекта 209" in line for line in logs)
+    assert diag["attempts"][0]["switched-to-project"] == "4242"
+    assert any("ID проекта 4242" in line for line in logs)
 
 
 def test_mr_creation_diagnostic_finds_existing_mr_before_retry():
@@ -768,21 +768,21 @@ def test_mr_creation_diagnostic_finds_existing_mr_before_retry():
     sha = "b" * 40
     transport = (
         RouteTransport()
-        .add("POST", "/projects/209/merge_requests", 400, _BRANCH_NOT_INDEXED)
-        .add("GET", "/projects/209/merge_requests", 200, [_CREATED_MR])
-        .add("GET", "/projects/209/repository/branches/feature%2FWEB-477", 200, {
+        .add("POST", "/projects/4242/merge_requests", 400, _BRANCH_NOT_INDEXED)
+        .add("GET", "/projects/4242/merge_requests", 200, [_CREATED_MR])
+        .add("GET", "/projects/4242/repository/branches/feature%2FWEB-477", 200, {
             "name": "feature/WEB-477",
             "commit": {"id": sha},
         })
-        .add("GET", "/projects/209", 200, {
-            "id": 209,
+        .add("GET", "/projects/4242", 200, {
+            "id": 4242,
             "path_with_namespace": "acme/web",
             "web_url": "https://git.example.com/acme/web",
         })
     )
     diag = {}
     created, _reply = gitlab.create_merge_request(
-        _api(transport), 209, source="feature/WEB-477", target="master",
+        _api(transport), 4242, source="feature/WEB-477", target="master",
         title="WEB-477 Тема", pause=0.0, sleep=lambda _: None,
         diagnose=True, expected_sha=sha, diagnostics=diag,
     )
@@ -798,14 +798,14 @@ def test_mr_creation_diagnostic_strips_credentials_from_urls_on_failure():
     sha = "c" * 40
     transport = (
         RouteTransport()
-        .add("POST", "/projects/209/merge_requests", 400, _BRANCH_NOT_INDEXED)
-        .add("GET", "/projects/209/merge_requests", 200, [])
-        .add("GET", "/projects/209/repository/branches/feature%2FWEB-473", 200, {
+        .add("POST", "/projects/4242/merge_requests", 400, _BRANCH_NOT_INDEXED)
+        .add("GET", "/projects/4242/merge_requests", 200, [])
+        .add("GET", "/projects/4242/repository/branches/feature%2FWEB-473", 200, {
             "name": "feature/WEB-473",
             "commit": {"id": sha},
         })
-        .add("GET", "/projects/209", 200, {
-            "id": 209,
+        .add("GET", "/projects/4242", 200, {
+            "id": 4242,
             "path_with_namespace": "acme/web",
             "web_url": "https://secret:pass@git.example.com/acme/web?private_token=leak",
         })
@@ -818,14 +818,14 @@ def test_mr_creation_diagnostic_strips_credentials_from_urls_on_failure():
     )
     diag = {}
     created, reply = gitlab.create_merge_request(
-        api, 209, source="feature/WEB-473", target="master",
+        api, 4242, source="feature/WEB-473", target="master",
         title="WEB-473 Тема", retries=1, pause=0.0, sleep=lambda _: None,
         diagnose=True, expected_sha=sha, diagnostics=diag,
     )
 
     assert created is None and reply.status == 400
     assert diag["verdict"] == "confirmed-mismatch"
-    assert diag["request-url"] == "https://git.example.com/api/v4/projects/209/merge_requests"
+    assert diag["request-url"] == "https://git.example.com/api/v4/projects/4242/merge_requests"
     assert diag["project-resolved"]["web-url"] == "https://git.example.com/acme/web"
     text = str(diag)
     assert "secret" not in text and "glpat" not in text and "private_token" not in text

@@ -99,9 +99,9 @@ def test_an_unfinished_job_leaves_its_section_open():
 
 
 def test_the_job_is_described_in_one_line():
-    card = {"id": 1593785, "name": "Compile on Element", "duration": 1209.4}
+    card = {"id": 903785, "name": "build-app", "duration": 1209.4}
     words = jobtime.job_words(card, jobtime.trace_timing(STAMPED))
-    assert words.startswith("джоба 1593785 \"Compile on Element\" – 1209.4 с")
+    assert words.startswith("джоба 903785 \"build-app\" – 1209.4 с")
     assert "runner-01.example.com (gitlab-runner 19.2.1)" in words
     # Sections sorted by descending duration; slowest commands first.
     assert "секции: step_script 416 с, e2e 398 с, archive_cache 130 с, restore_cache 80 с" in words
@@ -137,6 +137,6 @@ def test_the_summary_takes_medians_and_keeps_the_order_of_the_job():
     assert {item["runner"]: item["jobs"] for item in digest["runners"]} == {
         "er236-dr18 (gitlab-runner 18.0.2)": 1, "runner-01.example.com (gitlab-runner 19.2.1)": 2,
     }
-    words = jobtime.summary_words("Compile on Element", digest)
+    words = jobtime.summary_words("build-app", digest)
     assert "джоб в выборке: 3" in words and "медиана 1275.8 с" in words
     assert "по командам разложено джоб: 2 из 3" in words

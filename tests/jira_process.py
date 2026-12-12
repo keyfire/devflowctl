@@ -20,7 +20,7 @@ import urllib.parse
 from devflowctl import profile as _profiles
 from devflowctl.httpjson import HttpResponse
 
-from fixtures import ESITE_VERSIONS, RESOLUTION_META, RESOLUTIONS
+from fixtures import WEB_VERSIONS, RESOLUTION_META, RESOLUTIONS
 
 TASK = "Standard Workflow"
 BUG = "Standard Task (bug)"
@@ -39,19 +39,19 @@ SYNTHETIC_WORKFLOW_DATA = {
     "gitlab": {"base": "https://git.example.com", "target": "master", "branch": "feature/{issue}"},
     "confluence": {
         "base": "https://wiki.example.com",
-        "space": "ACMEProduct",
+        "space": "DOCS",
         "jira-server": "Acme Tracker",
         "jira-server-id": "00000000-0000-0000-0000-000000000001",
     },
     "net": {"verify-tls": False, "timeout": 20, "no-proxy": True},
     "projects": {
         "WEB": {
-            "jira-id": 11202,
+            "jira-id": 10200,
             "gitlab-project": "acme/web",
-            "confluence-space": "ACMEProduct",
+            "confluence-space": "DOCS",
             "done-status": ["Закрыт"],
             "issue-type-id": "10001",
-            "stage": "54",
+            "stage": "2026.2",
             "document-space-template": "10010",
             "document-template": "200100",
             "required-fields": {"Ошибка": ["versions"]},
@@ -98,7 +98,7 @@ SYNTHETIC_WORKFLOW_DATA = {
             "required-fields": {"Ошибка": ["versions"]},
         },
     },
-    "stages": {"53": "200053", "54": "200054"},
+    "stages": {"2026.1": "200053", "2026.2": "200054"},
 }
 
 
@@ -128,8 +128,8 @@ ESTIMATE = _meta("Плановые трудозатраты в днях", "numbe
 STAGE = _meta(
     "Этап релиза", "array", items="option",
     allowed=[
-        {"id": "12700", "value": "53", "disabled": True},
-        {"id": "12701", "value": "54", "disabled": False},
+        {"id": "12106", "value": "2026.1", "disabled": True},
+        {"id": "12107", "value": "2026.2", "disabled": False},
     ],
 )
 DEVELOPER = _meta("Разработчик", "user")
@@ -156,7 +156,7 @@ ROLLOUT = _meta(
 )
 MR_LINK = _meta("Ссылка на merge request", "string")
 FIX_VERSIONS = _meta(
-    "Исправить в версиях", "array", items="version", system="fixVersions", allowed=ESITE_VERSIONS
+    "Исправить в версиях", "array", items="version", system="fixVersions", allowed=WEB_VERSIONS
 )
 TASK_DESCRIPTION = _meta("Описание задачи", "string")
 DUEDATE = _meta("Срок исполнения", "date", system="duedate")
@@ -171,7 +171,7 @@ SCREENS = {
         ],
         "Проработка": [
             {"id": "11", "name": "На согласование", "to": _to("Согласование", "10600"),
-             "fields": {"customfield_10702": ESTIMATE, "customfield_10701": STAGE,
+             "fields": {"customfield_10072": ESTIMATE, "customfield_10071": STAGE,
                         "assignee": ASSIGNEE}},
             {"id": "241", "name": "На закрытие", "to": _to("На закрытие", "10602"), "fields": CLOSING},
             {"id": "261", "name": "Уточнить", "to": _to("Проработка", "10306"),
@@ -183,11 +183,11 @@ SCREENS = {
             {"id": "31", "name": "На закрытие", "to": _to("На закрытие", "10602"), "fields": CLOSING},
             {"id": "41", "name": "В план", "to": _to("В плане", "10601"),
              "fields": {"customfield_10206": DEVELOPER, "customfield_10800": DIRECTION,
-                        "customfield_10701": STAGE, "customfield_10702": ESTIMATE}},
+                        "customfield_10071": STAGE, "customfield_10072": ESTIMATE}},
         ],
         "В плане": [
             {"id": "51", "name": "Начать анализ", "to": _to("Анализ", "10304"),
-             "fields": {"customfield_10102": DOCUMENT}},
+             "fields": {"customfield_10021": DOCUMENT}},
             {"id": "211", "name": "На закрытие", "to": _to("На закрытие", "10602"), "fields": CLOSING},
             {"id": "301", "name": "В новое", "to": _to("Новый", "1"), "fields": {}},
         ],
@@ -234,7 +234,7 @@ SCREENS = {
         "Новый": [
             {"id": "211", "name": "Ошибка описана", "to": _to("Проработка", "10306"),
              "fields": {"versions": _meta("Затронуты версии", "array", items="version",
-                                          system="versions", allowed=ESITE_VERSIONS)}},
+                                          system="versions", allowed=WEB_VERSIONS)}},
         ],
         "Проработка": [
             {"id": "221", "name": "В план на исправление", "to": _to("В плане", "10601"),
@@ -282,9 +282,9 @@ SCREENS = {
 #: Validator requirements: `(workflow, target_status) -> required non-empty fields` based on
 #: observed live transitions.
 VALIDATORS = {
-    (TASK, "Согласование"): ("customfield_10702",),
-    (TASK, "В плане"): ("customfield_10206", "customfield_10701", "customfield_10702"),
-    (TASK, "Анализ"): ("customfield_10102",),
+    (TASK, "Согласование"): ("customfield_10072",),
+    (TASK, "В плане"): ("customfield_10206", "customfield_10071", "customfield_10072"),
+    (TASK, "Анализ"): ("customfield_10021",),
     (TASK, "Разработка"): ("customfield_11300",),
     (TASK, "Аудит"): ("customfield_10900", "customfield_10700"),
     (TASK, "Проверка"): ("fixVersions", "customfield_10703"),
@@ -308,11 +308,11 @@ CATALOG = [
      "schema": {"type": "array", "items": "version", "system": "fixVersions"}},
     {"id": "versions", "name": "Затронуты версии",
      "schema": {"type": "array", "items": "version", "system": "versions"}},
-    {"id": "customfield_10702", "name": "Плановые трудозатраты в днях", "schema": {"type": "number"}},
-    {"id": "customfield_10701", "name": "Этап релиза",
+    {"id": "customfield_10072", "name": "Плановые трудозатраты в днях", "schema": {"type": "number"}},
+    {"id": "customfield_10071", "name": "Этап релиза",
      "schema": {"type": "array", "items": "option"}},
     {"id": "customfield_10206", "name": "Разработчик", "schema": {"type": "user"}},
-    {"id": "customfield_10102", "name": "Проектный документ", "schema": {"type": "string"}},
+    {"id": "customfield_10021", "name": "Проектный документ", "schema": {"type": "string"}},
     {"id": "customfield_11300", "name": "Автотесты", "schema": {"type": "option"}},
     {"id": "customfield_10900", "name": "Порядок выкладки", "schema": {"type": "option"}},
     {"id": "customfield_10700", "name": "Ссылка на merge request", "schema": {"type": "string"}},
