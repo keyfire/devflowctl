@@ -13,6 +13,32 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-13 – 0.2.0
+
+### Added
+
+- **Unified parameter aliases across CLI and MCP commands, plus positional issue keys.** Commands
+  now accept `--name` in `ci-packages`, `--pipeline-id` in `ci-jobs` and `ci-trace`, `--job-id`
+  and `--match` in `ci-trace`, `--output` in `ci-artifact`, `--query` in `confluence-search`,
+  `--body-file` and `--version-message` in `confluence-publish`, `--id` in `confluence-template`,
+  and `--file` in `issue-comment`. Conflicting values fail before any network call, and
+  `issue-comment` and `issue-update` also accept a positional issue key in the CLI.
+
+- **Mapping input for CI variables in MCP.** `ci_run` and `ci_play` now accept either a list of
+  `KEY=VALUE` strings or a key-value JSON object for `var` and `variables`, normalizing and
+  validating keys before sending the request.
+
+- **Cloneless merge request creation and repository-path hints.** `mr-create` and `mr_create` can
+  now open a merge request without a local git checkout when `--project`, `--source` and
+  `--target` are given and the branch already exists in GitLab. Passing a GitLab project path in
+  `--repo` now fails early with a direct hint to use `--project`.
+
+### Fixed
+
+- **Post-merge pipeline tracking in `mr-create --merge`.** After merging, the command now pins
+  target-branch pipeline polling to `merge_commit_sha` and keeps the first pipeline ID for that
+  commit, so concurrent manual runs on the target branch no longer hijack the wait.
+
 ## 2026-12-12 – 0.1.0
 
 ### Added
