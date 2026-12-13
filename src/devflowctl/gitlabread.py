@@ -556,10 +556,69 @@ def excerpt(lines, patterns, context: int = DEFAULT_CONTEXT, limit: int = MAX_EX
 # -- commands --------------------------------------------------------------------
 
 
+def _resolve_int_alias(primary, alias, primary_name: str, alias_name: str, label: str) -> int:
+    """Resolve an integer parameter and its alias before any network call."""
+    def _parse(value, name: str) -> int | None:
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            raise ConfigError(
+                f"некорректный {label} ({name}={value!r}): ожидается положительное целое число"
+            )
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return None
+            try:
+                num = int(raw)
+            except ValueError as error:
+                raise ConfigError(
+                    f"некорректный {label} ({name}={value!r}): ожидается положительное целое число"
+                ) from error
+        else:
+            num = int(value)
+        return None if num == 0 else num
+
+    first = _parse(primary, primary_name)
+    second = _parse(alias, alias_name)
+    if first is not None and second is not None and first != second:
+        raise ConfigError(
+            f"указаны два разных {label}: {primary_name}={first} и {alias_name}={second}; оставьте один"
+        )
+    return first if first is not None else (second if second is not None else 0)
+
+
+def _resolve_str_alias(primary, alias, primary_name: str, alias_name: str, label: str) -> str:
+    """Resolve a string parameter and its alias before any network call."""
+    first = "" if primary is None else str(primary).strip()
+    second = "" if alias is None else str(alias).strip()
+    if first and second and first != second:
+        raise ConfigError(
+            f"указаны два разных {label}: {primary_name}={first} и {alias_name}={second}; оставьте один"
+        )
+    return first or second
+
+
+def _resolve_pattern_alias(grep, match) -> list[str]:
+    """Resolve grep and its alias match into a list of patterns before any network call."""
+    def _normalize(value) -> list[str]:
+        items = [value] if isinstance(value, str) else list(value or ())
+        return [str(item) for item in items if item is not None and str(item).strip()]
+
+    first = _normalize(grep)
+    second = _normalize(match)
+    if first and second and first != second:
+        raise ConfigError(
+            f"указаны разные шаблоны поиска: grep={first!r} и match={second!r}; оставьте один"
+        )
+    return first or second
+
+
 def ci_jobs(
     *,
     profile=None,
     pipeline=0,
+    pipeline_id=None,
     mr=0,
     branch: str = "",
     failed: bool = False,
@@ -573,6 +632,7 @@ def ci_jobs(
     log=None,
 ) -> dict:
     """Pipeline jobs: cards, failure summary, and plain-text verdict."""
+    pipeline = _resolve_int_alias(pipeline, pipeline_id, "pipeline", "pipeline_id", "номера конвейера")
     reader = _reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
         token_env=token_env, verify_tls=verify_tls, timeout=timeout, log=log,
@@ -610,13 +670,16 @@ def ci_trace(
     *,
     profile=None,
     job=0,
+    job_id=None,
     name: str = "",
     pipeline=0,
+    pipeline_id=None,
     mr=0,
     branch: str = "",
     tail=DEFAULT_TAIL,
     head=0,
     grep="",
+    match="",
     errors: bool = False,
     context=DEFAULT_CONTEXT,
     raw: bool = False,
@@ -645,10 +708,11 @@ def ci_trace(
     When out is given, the full log is written to disk and the response returns only file
     metadata and error markers unless head, grep, or errors is explicitly requested.
     """
+    job = _resolve_int_alias(job, job_id, "job", "job_id", "номера джобы")
+    pipeline = _resolve_int_alias(pipeline, pipeline_id, "pipeline", "pipeline_id", "номера конвейера")
     # Validate regex before any API request; named separately because wanted below holds the job
     # name.
-    texts = [grep] if isinstance(grep, str) else list(grep or ())
-    texts = [str(text) for text in texts if str(text or "").strip()]
+    texts = _resolve_pattern_alias(grep, match)
     asked = _patterns(texts)
     head_count = 0 if head is None else int(head)
     if head_count < 0:
@@ -1080,6 +1144,7 @@ def ci_artifact(
     archive: bool = False,
     list_paths: bool = False,
     out: str = "",
+    output: str = "",
     repo: str = ".",
     project="",
     gitlab_base: str = "",
@@ -1097,6 +1162,7 @@ def ci_artifact(
     download if unsupported, reported in paths-source) and are also attached on 404 errors
     with sibling entries prioritized.
     """
+    out = _resolve_str_alias(out, output, "out", "output", "пути сохранения")
     reader = _reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
         token_env=token_env, verify_tls=verify_tls, timeout=timeout, log=log,
@@ -1612,6 +1678,7 @@ def ci_packages(
     apply: bool = False,
     package_type: str = "",
     package_name: str = "",
+    name: str = "",
     order_by: str = "created_at",
     sort: str = "desc",
     limit: int = DEFAULT_PACKAGES_LIMIT,
@@ -1627,6 +1694,9 @@ def ci_packages(
     """List project Package Registry packages, as well as package files, download, and delete."""
     from . import ciops
 
+    package_name = _resolve_str_alias(
+        package_name, name, "package_name", "name", "имени пакета"
+    )
     mode = ciops.validate_packages_mode(
         package_id=package_id,
         files=files,

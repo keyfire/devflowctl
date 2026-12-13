@@ -37,7 +37,7 @@ except ImportError:  # pragma: no cover - mcp depends on anyio
 
 from . import commands as declarations
 from . import i18n, plugins
-from .errors import DevflowError
+from .errors import ConfigError, DevflowError
 
 FULL = "full"
 
@@ -123,9 +123,24 @@ def _tool_description(spec) -> str:
     return f"{base.rstrip('. ')}. {spec.compact_note}"
 
 
+def _normalize_mapping_arg(mapping: dict) -> list[str]:
+    """Convert a {KEY: VALUE} dict into ["KEY=VALUE", ...] before handing off to handlers."""
+    pairs: list[str] = []
+    for raw_key, raw_val in mapping.items():
+        key = str(raw_key or "").strip()
+        if not key or "=" in key:
+            raise ConfigError(
+                f"некорректное имя переменной \"{raw_key}\": допустимы латиница, цифры и \"_\""
+            )
+        value = "" if raw_val is None else str(raw_val)
+        pairs.append(f"{key}={value}")
+    return pairs
+
+
 def _build_spec_tool(spec, *, default_profile: str = "", default_timeout: float | None = None):
     """Build a typed callable from a command Spec so MCP derives an exact JSON schema."""
     aliased = {opt.alias_of for opt in spec.arguments if opt.alias_of}
+    mapping_fields = {opt.dest for opt in spec.arguments if getattr(opt, "accepts_mapping", False)}
     parameters: list[inspect.Parameter] = []
     seen_names: set[str] = set()
     for opt in spec.arguments:
@@ -133,7 +148,12 @@ def _build_spec_tool(spec, *, default_profile: str = "", default_timeout: float 
         if dest in seen_names:
             continue
         seen_names.add(dest)
-        ann = list[opt.type] if opt.multiple else opt.type
+        if opt.multiple and getattr(opt, "accepts_mapping", False):
+            ann = list[opt.type] | dict[str, str]
+        elif opt.multiple:
+            ann = list[opt.type]
+        else:
+            ann = opt.type
         is_req = bool(opt.required) and dest not in aliased and opt.default is None and not opt.multiple and opt.type is not bool
         if is_req:
             default = inspect.Parameter.empty
@@ -158,6 +178,9 @@ def _build_spec_tool(spec, *, default_profile: str = "", default_timeout: float 
     def tool(**values):
         extra = (FULL,) if spec.compact else ()
         declarations.check_values(spec, values, extra=extra)
+        for field_name in mapping_fields:
+            if isinstance(values.get(field_name), dict):
+                values[field_name] = _normalize_mapping_arg(values[field_name])
         full = bool(values.pop(FULL, False)) if spec.compact else True
         if default_profile and "profile" in seen_names and not values.get("profile"):
             values["profile"] = default_profile
@@ -262,6 +285,18 @@ def _coerce_value_for_schema(value, schema: dict):
                 return [value]
             if any(_schema_accepts_type(i, ("string",)) for i in item_schemas):
                 return [str(value)]
+        return value
+    if isinstance(value, dict) and _schema_accepts_type(schema, ("object",)):
+        if any(
+            v is None or isinstance(v, (int, float, bool))
+            for v in value.values()
+        ):
+            return {
+                k: ("" if v is None else str(v))
+                if (v is None or isinstance(v, (int, float, bool)))
+                else v
+                for k, v in value.items()
+            }
         return value
     if isinstance(value, list) and any(_is_plain_int(item) for item in value):
         item_schemas = _array_item_schemas(schema)

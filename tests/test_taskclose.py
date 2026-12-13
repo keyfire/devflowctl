@@ -8167,3 +8167,253 @@ def test_mr_step_progress_event_names_mr_iid_url_and_head_sha_before_pipeline(wo
     pipe_idx = next(i for i, line in enumerate(events) if line.startswith("шаг pipeline:"))
     mr_idx = events.index(expected_mark)
     assert mr_idx < pipe_idx
+
+
+def test_post_merge_wait_pins_target_pipeline_and_ignores_manual_run(work):
+    """After merging an MR, a manual pipeline launched on the same branch/SHA must not hijack
+    the target-pipeline wait from the original post-merge pipeline.
+    """
+    sha = merged_branch(work)
+    merge_sha = "f" * 40
+    push_running = {
+        **PIPELINE_RUNNING,
+        "id": 188683,
+        "status": "running",
+        "ref": "master",
+        "sha": merge_sha,
+        "source": "push",
+    }
+    push_success = {**push_running, "status": "success"}
+    manual_running = {
+        **PIPELINE_RUNNING,
+        "id": 188684,
+        "status": "running",
+        "ref": "master",
+        "sha": merge_sha,
+        "source": "web",
+    }
+    transport = merging_transport(
+        sha,
+        pipelines=[
+            (200, [push_running]),
+            (200, [manual_running, push_success]),
+        ],
+    )
+    step = verified(
+        closing(work, repo=str(work), gitlab_transport=transport, apply=True, force=True),
+        sha,
+    )
+
+    result = step.step_merge()
+
+    assert result["status"] == "ok", result
+    assert result["post-check"] == {"ok": True}
+    assert result["target-pipeline"]["id"] == 188683
+    assert result["target-pipeline"]["status"] == "success"
+    pipe_calls = [
+        call["url"]
+        for call in transport.calls
+        if call["method"] == "GET" and "/pipelines?" in call["url"]
+    ]
+    assert pipe_calls
+    assert all(f"sha={merge_sha}" in url and "ref=master" in url for url in pipe_calls)
+
+
+def test_post_merge_wait_prefers_push_pipeline_over_manual_on_first_read(work):
+    """If both a manual pipeline and the post-merge push pipeline already exist on merge_commit_sha,
+    pick the push pipeline instead of the newer manual one.
+    """
+    sha = merged_branch(work)
+    merge_sha = "f" * 40
+    push_success = {
+        **PIPELINE_SUCCESS,
+        "id": 188683,
+        "ref": "master",
+        "sha": merge_sha,
+        "source": "push",
+    }
+    manual_running = {
+        **PIPELINE_RUNNING,
+        "id": 188684,
+        "ref": "master",
+        "sha": merge_sha,
+        "source": "web",
+    }
+    transport = merging_transport(sha, pipelines=[(200, [manual_running, push_success])])
+    step = verified(
+        closing(work, repo=str(work), gitlab_transport=transport, apply=True, force=True),
+        sha,
+    )
+
+    result = step.step_merge()
+
+    assert result["status"] == "ok", result
+    assert result["target-pipeline"]["id"] == 188683
+    assert result["target-pipeline"]["status"] == "success"
+
+
+def test_mr_create_rejects_gitlab_slug_in_repo_with_hint():
+    """Passing a GitLab project slug in --repo fails fast before network calls with a clear hint."""
+    with pytest.raises(ConfigError) as err1:
+        taskclose.mr_create("", profile=CONTOUR, repo="acme/web-portal")
+    text1 = str(err1.value)
+    assert "--project acme/web-portal" in text1
+    assert "--repo" in text1
+
+    with pytest.raises(ConfigError) as err2:
+        taskclose.mr_create(
+            "feat/x", profile=CONTOUR, repo="acme/web-portal", project="acme/web-portal", target="main"
+        )
+    text2 = str(err2.value)
+    assert "--repo" in text2
+    assert "--project" in text2
+
+
+def test_mr_create_cloneless_dry_run_apply_and_guardrails(tmp_path):
+    """mr-create supports creating an MR without a local git repo when project, source, and target
+    are explicit and the remote branch exists, while keeping foreign-key guardrails active.
+    """
+    remote_sha = "b" * 40
+    created_mr = {
+        **MR_OPEN,
+        "iid": 701,
+        "source_branch": "feat/remote-only",
+        "target_branch": "main",
+        "title": "Remote MR",
+        "sha": remote_sha,
+        "web_url": "https://git.example.com/acme/web-portal/-/merge_requests/701",
+    }
+
+    # Missing remote branch -> blocked.
+    gl_missing = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Fremote-only", 404, {"message": "404 Branch Not Found"})
+        .add("GET", "/merge_requests?", 200, [])
+    )
+    blocked = taskclose.mr_create(
+        "feat/remote-only",
+        profile=CONTOUR,
+        repo=str(tmp_path),
+        project="acme/web-portal",
+        target="main",
+        title="Remote MR",
+        step="mr",
+        gitlab_client=gitlab_api(gl_missing),
+    )
+    assert blocked["ok"] is False
+    mr_blocked = next(s for s in blocked["steps"] if s["step"] == "mr")
+    assert mr_blocked["status"] == "blocked"
+    assert "удалённом GitLab" in mr_blocked["message"]
+
+    # Dry-run with existing remote branch -> planned without local merge/push.
+    gl_dry = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Fremote-only", 200, {"name": "feat/remote-only", "commit": {"id": remote_sha}})
+        .add("GET", "/merge_requests?", 200, [])
+    )
+    planned = taskclose.mr_create(
+        "feat/remote-only",
+        profile=CONTOUR,
+        repo=str(tmp_path),
+        project="acme/web-portal",
+        target="main",
+        title="Remote MR",
+        step="mr",
+        gitlab_client=gitlab_api(gl_dry),
+    )
+    assert planned["ok"] is True, planned
+    mr_step = next(s for s in planned["steps"] if s["step"] == "mr")
+    assert mr_step["status"] == "planned"
+    assert mr_step["branch"]["cloneless"] is True
+    assert mr_step["branch"]["remote-sha"] == remote_sha
+    assert all("запушить" not in item and "влить" not in item for item in mr_step["plan"])
+
+    # Foreign issue key in description is still blocked under --apply in cloneless mode.
+    gl_guard = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Fremote-only", 200, {"name": "feat/remote-only", "commit": {"id": remote_sha}})
+        .add("GET", "/merge_requests?", 200, [])
+    )
+    guarded = taskclose.mr_create(
+        "feat/remote-only",
+        profile=CONTOUR,
+        repo=str(tmp_path),
+        project="acme/web-portal",
+        target="main",
+        title="Remote MR",
+        description="Связано с WEB-999",
+        step="mr",
+        apply=True,
+        gitlab_client=gitlab_api(gl_guard),
+    )
+    assert guarded["ok"] is False
+    mr_guarded = next(s for s in guarded["steps"] if s["step"] == "mr")
+    assert mr_guarded["status"] == "blocked"
+    assert "WEB-999" in mr_guarded["message"]
+
+    # Apply creates and verifies the MR without calling local git.
+    gl_apply = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Fremote-only", 200, {"name": "feat/remote-only", "commit": {"id": remote_sha}})
+        .add("GET", "/merge_requests?", 200, [])
+        .add("POST", "/merge_requests", 201, created_mr)
+        .add("GET", "/merge_requests/701", 200, created_mr)
+    )
+    applied = taskclose.mr_create(
+        "feat/remote-only",
+        profile=CONTOUR,
+        repo=str(tmp_path),
+        project="acme/web-portal",
+        target="main",
+        title="Remote MR",
+        step="mr",
+        apply=True,
+        gitlab_client=gitlab_api(gl_apply),
+    )
+    assert applied["ok"] is True, applied
+    mr_applied = next(s for s in applied["steps"] if s["step"] == "mr")
+    assert mr_applied["status"] == "ok"
+    assert mr_applied["merge-request"]["iid"] == 701
+
+    # Without explicit target (or project), non-git directory still fails the mr step.
+    gl_no_target = RouteTransport().add("GET", "/projects/acme%2Fweb-portal", 200, {"default_branch": "main"})
+    no_target = taskclose.mr_create(
+        "feat/remote-only",
+        profile=CONTOUR,
+        repo=str(tmp_path),
+        project="acme/web-portal",
+        title="Remote MR",
+        step="mr",
+        gitlab_client=gitlab_api(gl_no_target),
+    )
+    assert no_target["ok"] is False
+    mr_no_target = next(s for s in no_target["steps"] if s["step"] == "mr")
+    assert mr_no_target["status"] == "failed"
+    assert "не является рабочим деревом git" in mr_no_target["message"]
+
+
+def test_mr_create_keeps_local_safety_checks_when_repo_is_git(work):
+    """When --repo is a real git tree, explicit project/source/target do not bypass clean-tree checks."""
+    git(work, "checkout", "-qb", "feat/local-dirty")
+    (work / "clean.txt").write_text("committed\n", encoding="utf-8")
+    git(work, "add", "clean.txt")
+    git(work, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "work")
+    (work / "dirty.txt").write_text("uncommitted\n", encoding="utf-8")
+    gl = RouteTransport().add("GET", "/merge_requests?", 200, [])
+
+    report = taskclose.mr_create(
+        "feat/local-dirty",
+        profile=CONTOUR,
+        repo=str(work),
+        project="4242",
+        target="master",
+        title="Dirty tree MR",
+        step="mr",
+        apply=True,
+        gitlab_client=gitlab_api(gl),
+    )
+
+    assert report["ok"] is False
+    mr_dirty = next(s for s in report["steps"] if s["step"] == "mr")
+    assert mr_dirty["status"] == "failed"
+    assert "рабочее дерево не чисто" in mr_dirty["message"]

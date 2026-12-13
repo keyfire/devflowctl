@@ -55,6 +55,7 @@ class Option:
     report_alias: bool = False
     cli_help: str = ""
     multiple: bool = False
+    accepts_mapping: bool = False
 
     @property
     def is_option(self) -> bool:
@@ -474,7 +475,13 @@ def _gitlab_options() -> list:
 def _pipeline_options() -> list:
     """Pipeline selection options - shared by ci-jobs and job-name lookups in ci-trace."""
     return [
-        Option("--pipeline", type=int, help="номер пайплайна"),
+        Option("--pipeline", type=int, help="номер пайплайна (принимается и --pipeline-id)"),
+        Option(
+            "--pipeline-id",
+            type=int,
+            alias_of="pipeline",
+            help="синоним --pipeline: номер пайплайна",
+        ),
         Option("--mr", type=int, help="номер MR (iid) – берётся пайплайн его головы"),
         Option(
             "--branch",

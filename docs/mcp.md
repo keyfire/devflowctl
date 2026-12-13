@@ -53,10 +53,10 @@ Pass `--profile <name-or-path>` to `devflowctl mcp` to pin a default profile for
 | `ci_jobs` | List jobs of a GitLab pipeline by pipeline ID, MR or branch (`failed_only` supported). |
 | `ci_trace` | Read a GitLab CI job log: ANSI cleanup, tail/head, error blocks, regex search and section timings. |
 | `ci_artifact` | Download a single file or the full artifact archive from a GitLab CI job. |
-| `ci_run` | Start a new GitLab pipeline on a ref with optional CI variables (dry-run by default). |
+| `ci_run` | Start a new GitLab pipeline on a ref with optional CI variables (`KEY=VALUE` list or `{KEY: VALUE}` dict; dry-run by default). |
 | `ci_retry` | Retry a failed or canceled GitLab CI job or pipeline (dry-run by default). |
 | `ci_cancel` | Cancel a running GitLab CI pipeline or job (dry-run by default). |
-| `ci_play` | Trigger a manual GitLab CI job with optional variables (dry-run by default). |
+| `ci_play` | Trigger a manual GitLab CI job with optional variables (`KEY=VALUE` list or `{KEY: VALUE}` dict; dry-run by default). |
 | `ci_vars` | List GitLab project CI/CD variable metadata strictly without secret values. |
 | `ci_runners` | List GitLab project runners with status, tag and paused filters. |
 | `ci_packages` | List packages in the GitLab project Package Registry, inspect files, download or delete. |

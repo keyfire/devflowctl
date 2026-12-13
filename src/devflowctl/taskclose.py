@@ -642,6 +642,7 @@ class Closing:
         merge: bool = True,
         merge_key: str = "",
         no_pipeline_ok: bool = False,
+        allow_cloneless: bool = False,
         command: str = "",
         command_keys: dict | None = None,
         branch_source: str = "",
@@ -660,6 +661,10 @@ class Closing:
         # Settings for this issue: profile defaults overridden by its project section.
         self.settings = profile.settings(self.issue_key)
         self.repo = repo or "."
+        self.allow_cloneless = bool(allow_cloneless)
+        self.cloneless = bool(
+            self.allow_cloneless and not vcs.is_repo(self.repo) and Path(self.repo).is_dir()
+        )
         self.branch, self.branch_source = self._resolve_branch(branch)
         # For `mr-create`, the source branch comes from `--source` or the working directory; the
         # caller knows its origin directly without parsing another command's `--branch` flag.
@@ -982,11 +987,33 @@ class Closing:
 
     def load_branch_state(self):
         """Branch state, read once per run and updated after actions."""
+        if self.cloneless:
+            project = self.need_project()
+            card, reply = gitlab.branch_card(self.gitlab, project, self.branch)
+            if not reply.ok and reply.status != 404:
+                gitlab._refuse(reply, f"ветка {self.branch}")
+            remote_sha = str(((card or {}).get("commit") or {}).get("id") or "")
+            self.branch_state = {
+                "repo": self.repo,
+                "cloneless": True,
+                "local-sha": "",
+                "remote-sha": remote_sha,
+                "pushed": bool(remote_sha),
+                "clean": True,
+                "changed-files": [],
+                "current-branch": self.branch if remote_sha else "",
+                "target-merged-in": None,
+            }
+            self.expected_sha = remote_sha
+            return self.branch_state
         if not vcs.is_repo(self.repo):
-            raise ConfigError(
-                f"каталог {self.repo} не является рабочим деревом git "
-                "(укажите каталог ветки задачи в --repo)"
+            hint = (
+                "укажите каталог ветки в --repo либо задайте --project, --source и --target "
+                "для работы без локального клона"
+                if self.merge_key == "--merge"
+                else "укажите каталог ветки задачи в --repo"
             )
+            raise ConfigError(f"каталог {self.repo} не является рабочим деревом git ({hint})")
         self.branch_state = vcs.branch_state(self.repo, self.branch, self.target)
         self.expected_sha = self.branch_state.get("local-sha") or self.branch_state.get("remote-sha") or ""
         return self.branch_state
@@ -1161,6 +1188,7 @@ class Closing:
         result = {
             "step": "mr",
             "branch": {
+                **({"cloneless": True} if state.get("cloneless") else {}),
                 "local-sha": state["local-sha"],
                 "remote-sha": state["remote-sha"],
                 "pushed": state["pushed"],
@@ -1192,8 +1220,11 @@ class Closing:
             self.mr = mr = None
             card = {}
 
-        absence = vcs.branch_absence_reason(state)
         if not mr and not state["local-sha"] and not state["remote-sha"]:
+            if state.get("cloneless"):
+                absence = f"ветка {self.branch} не найдена в удалённом GitLab проекта {self.project}"
+            else:
+                absence = vcs.branch_absence_reason(state)
             return {
                 **result,
                 "status": "blocked",
@@ -1332,14 +1363,16 @@ class Closing:
                     + ", ".join(item["username"] for item in resolved_reviewers)
                 )
             if not plan:
-                return {
-                    **result,
-                    "status": "done",
-                    "message": f"MR !{card.get('iid')} открыт{_draft_note(card)}, ветка запушена "
-                    f"и {self.target} в ней есть"
-                    if mr
-                    else "делать нечего",
-                }
+                if mr and state.get("cloneless"):
+                    done_msg = f"MR !{card.get('iid')} открыт{_draft_note(card)}, ветка есть в GitLab"
+                elif mr:
+                    done_msg = (
+                        f"MR !{card.get('iid')} открыт{_draft_note(card)}, ветка запушена "
+                        f"и {self.target} в ней есть"
+                    )
+                else:
+                    done_msg = "делать нечего"
+                return {**result, "status": "done", "message": done_msg}
             # Unmarking draft together with merging the target branch triggers a fresh MR
             # pipeline after the merge commit; the plan calls out the no-merge option before
             # making changes.
@@ -1364,82 +1397,99 @@ class Closing:
             }
 
         # -- execution -------------------------------------------------------------
-        if not state["clean"]:
-            return {
-                **result,
-                "status": "failed",
-                "message": "рабочее дерево не чисто – закоммитьте или спрячьте правки: "
-                + ", ".join(state["changed-files"]),
-            }
-        if state["current-branch"] != self.branch:
-            worktree_cmd, repeat_cmd = self._worktree_commands(state["repo"])
-            return {
-                **result,
-                "status": "failed",
-                "worktree-hint": {"worktree": worktree_cmd, "repeat": repeat_cmd},
-                "message": (
-                    f"каталог {state['repo']} стоит на ветке \"{state['current-branch']}\", "
-                    f"а закрывается \"{self.branch}\". Переключение веток инструмент не делает: "
-                    "каталог может быть чужим worktree; "
-                    f"поднимите временный worktree: {worktree_cmd}; "
-                    f"затем повторите: {repeat_cmd}"
-                ),
-            }
-
-        self.log(f"git fetch origin в {state['repo']}")
-        fetched, message = vcs.fetch(self.repo)
-        if not fetched:
-            return {**result, "status": "failed", "message": f"git fetch не выполнился: {message}"}
-
-        state = self.load_branch_state()
-        # Check commit messages for foreign issue keys against fresh `origin` refs before
-        # merging or pushing, since pushed commits immediately trigger GitLab-Jira links.
-        refused = self._commit_keys_outcome(result, self._commit_keys(state))
-        if refused:
-            return refused
-        if state["target-merged-in"] is False:
-            self.log(f"git merge origin/{self.target}")
-            merged, message, conflicts = vcs.merge(self.repo, f"origin/{self.target}")
-            if not merged:
+        if self.cloneless:
+            state = self.load_branch_state()
+            if not state["remote-sha"]:
                 return {
                     **result,
                     "status": "failed",
-                    "conflicts": conflicts,
+                    "message": f"ветка {self.branch} не найдена в удалённом GitLab проекта {self.project}",
+                }
+            result["branch"] = {
+                "cloneless": True,
+                "local-sha": "",
+                "remote-sha": state["remote-sha"],
+                "pushed": True,
+                "target-merged-in": None,
+            }
+            self.expected_sha = state["remote-sha"]
+        else:
+            if not state["clean"]:
+                return {
+                    **result,
+                    "status": "failed",
+                    "message": "рабочее дерево не чисто – закоммитьте или спрячьте правки: "
+                    + ", ".join(state["changed-files"]),
+                }
+            if state["current-branch"] != self.branch:
+                worktree_cmd, repeat_cmd = self._worktree_commands(state["repo"])
+                return {
+                    **result,
+                    "status": "failed",
+                    "worktree-hint": {"worktree": worktree_cmd, "repeat": repeat_cmd},
                     "message": (
-                        f"конфликт при вливании {self.target} в ветку задачи: "
-                        + ", ".join(conflicts or ["файлы не определены"])
-                        + ". Инструмент конфликты НЕ разрешает: в общем файле хэндоффа надо "
-                        "сохранить разделы соседних задач, а не выбрать сторону. Дерево "
-                        "оставлено в конфликте – разрешите, закоммитьте и повторите "
-                        "с --step mr"
+                        f"каталог {state['repo']} стоит на ветке \"{state['current-branch']}\", "
+                        f"а закрывается \"{self.branch}\". Переключение веток инструмент не делает: "
+                        "каталог может быть чужим worktree; "
+                        f"поднимите временный worktree: {worktree_cmd}; "
+                        f"затем повторите: {repeat_cmd}"
                     ),
                 }
-            state = self.load_branch_state()
-            result["merged-target"] = message[:300]
 
-        if not state["pushed"]:
-            self.log(f"git push origin {self.branch}")
-            pushed, message = vcs.push(self.repo, self.branch)
-            if not pushed:
-                return {**result, "status": "failed", "message": f"git push не выполнился: {message}"}
+            self.log(f"git fetch origin в {state['repo']}")
+            fetched, message = vcs.fetch(self.repo)
+            if not fetched:
+                return {**result, "status": "failed", "message": f"git fetch не выполнился: {message}"}
+
             state = self.load_branch_state()
-            # Verify by comparing SHAs rather than relying on the `push` exit code.
+            # Check commit messages for foreign issue keys against fresh `origin` refs before
+            # merging or pushing, since pushed commits immediately trigger GitLab-Jira links.
+            refused = self._commit_keys_outcome(result, self._commit_keys(state))
+            if refused:
+                return refused
+            if state["target-merged-in"] is False:
+                self.log(f"git merge origin/{self.target}")
+                merged, message, conflicts = vcs.merge(self.repo, f"origin/{self.target}")
+                if not merged:
+                    return {
+                        **result,
+                        "status": "failed",
+                        "conflicts": conflicts,
+                        "message": (
+                            f"конфликт при вливании {self.target} в ветку задачи: "
+                            + ", ".join(conflicts or ["файлы не определены"])
+                            + ". Инструмент конфликты НЕ разрешает: в общем файле хэндоффа надо "
+                            "сохранить разделы соседних задач, а не выбрать сторону. Дерево "
+                            "оставлено в конфликте – разрешите, закоммитьте и повторите "
+                            "с --step mr"
+                        ),
+                    }
+                state = self.load_branch_state()
+                result["merged-target"] = message[:300]
+
             if not state["pushed"]:
-                return {
-                    **result,
-                    "status": "failed",
-                    "message": (
-                        f"после push SHA в origin ({state['remote-sha'][:8]}) не совпал с локальным "
-                        f"({state['local-sha'][:8]})"
-                    ),
-                }
-        result["branch"] = {
-            "local-sha": state["local-sha"],
-            "remote-sha": state["remote-sha"],
-            "pushed": state["pushed"],
-            "target-merged-in": state["target-merged-in"],
-        }
-        self.expected_sha = state["local-sha"]
+                self.log(f"git push origin {self.branch}")
+                pushed, message = vcs.push(self.repo, self.branch)
+                if not pushed:
+                    return {**result, "status": "failed", "message": f"git push не выполнился: {message}"}
+                state = self.load_branch_state()
+                # Verify by comparing SHAs rather than relying on the `push` exit code.
+                if not state["pushed"]:
+                    return {
+                        **result,
+                        "status": "failed",
+                        "message": (
+                            f"после push SHA в origin ({state['remote-sha'][:8]}) не совпал с локальным "
+                            f"({state['local-sha'][:8]})"
+                        ),
+                    }
+            result["branch"] = {
+                "local-sha": state["local-sha"],
+                "remote-sha": state["remote-sha"],
+                "pushed": state["pushed"],
+                "target-merged-in": state["target-merged-in"],
+            }
+            self.expected_sha = state["local-sha"]
 
         # Title sent to GitLab in this run (create or rename) to verify against the re-read MR;
         # untouched MRs are not checked so user-chosen key-prefixed titles remain valid.
@@ -2024,6 +2074,8 @@ class Closing:
             url, _, _ = (mr.get("web_url") or "").partition("/-/merge_requests/")
             if (
                 self.branch_state and url
+                and not self.cloneless
+                and vcs.is_repo(self.repo)
                 and mr.get("source_project_id") == mr.get("target_project_id")
                 and vcs.split_remote(url) == vcs.split_remote(vcs.remote_url(self.repo))
             ):
@@ -2880,7 +2932,7 @@ class Closing:
 
     def _merged_locally(self, sha: str):
         """Verify merge via local git: branch is an ancestor of `origin/<target>`."""
-        if not sha:
+        if not sha or self.cloneless or not vcs.is_repo(self.repo):
             return None
         return vcs.is_ancestor(self.repo, sha, f"refs/remotes/origin/{self.target}")
 
@@ -2893,6 +2945,8 @@ class Closing:
         caller-specific message: the `mr` step needs no new MR, and the `pipeline` step
         has nothing to check.
         """
+        if self.cloneless or not vcs.is_repo(self.repo):
+            return {}
         state = self.branch_state or self.load_branch_state()
         sha = state.get("local-sha") or state.get("remote-sha") or self.expected_sha
         if not sha:
@@ -2943,7 +2997,7 @@ class Closing:
         return outcome
 
     def _merged_head_changes(self, state: dict) -> dict:
-        if state["clean"]:
+        if state["clean"] or self.cloneless or not vcs.is_repo(self.repo):
             return {}
         count = len(vcs.tracked_changes(self.repo))
         if not count:
@@ -3243,6 +3297,10 @@ class Closing:
         is the continuation command printed by _poll before the first poll line (see
         _resume_line).
 
+        Pins the pipeline lookup to `sha=merge_commit_sha` (and `ref=self.target`) and remembers
+        the first resolved post-merge `pipeline_id` so a manually triggered pipeline on the same
+        branch/SHA cannot hijack the wait.
+
         Uses _poll with strict=True so auth errors (401/403 raising GitLabRefusal)
         propagate directly to step_merge, while a transient TransportError before _poll
         or on a poll tick is treated as "not visible yet" (like is_waiting()) and
@@ -3260,9 +3318,26 @@ class Closing:
         first_read_failed = False
         exhausted_at_start = False
         had_success = False
+        pinned_id = None
+
+        def _fetch_target_pipeline():
+            nonlocal pinned_id
+            found = gitlab.pipelines_for_sha(
+                self.gitlab, self.project, sha, ref=self.target, strict=True
+            )
+            if pinned_id is not None:
+                matched = _pick_target_pipeline(found, pinned_id=pinned_id)
+                if matched is not None:
+                    return matched
+                direct, _ = gitlab.pipeline(self.gitlab, self.project, pinned_id, strict=True)
+                return direct
+            chosen = _pick_target_pipeline(found)
+            if chosen and chosen.get("id") is not None:
+                pinned_id = chosen.get("id")
+            return chosen
+
         try:
-            found = gitlab.pipelines_for_sha(self.gitlab, self.project, sha, strict=True)
-            pipeline = found[0] if found else None
+            pipeline = _fetch_target_pipeline()
             had_success = True
         except GitLabRefusal:
             raise
@@ -3296,8 +3371,7 @@ class Closing:
 
         def refresh():
             nonlocal pipeline, had_success
-            found = gitlab.pipelines_for_sha(self.gitlab, self.project, sha, strict=True)
-            pipeline = found[0] if found else None
+            pipeline = _fetch_target_pipeline()
             had_success = True
 
         def is_waiting():
@@ -3488,7 +3562,9 @@ class Closing:
             ancestor = self._merged_locally(self._merge_sha(mr))
             result["ancestor-of-target"] = ancestor
             message = f"MR !{card['iid']} уже слит" + (
-                "" if ancestor else "; локально это не подтверждается – сделайте git fetch origin"
+                ""
+                if (ancestor or self.cloneless)
+                else "; локально это не подтверждается – сделайте git fetch origin"
             )
             merge_commit = (mr or {}).get("merge_commit_sha") or ""
             if not self.apply or not merge_commit:
@@ -3688,22 +3764,25 @@ class Closing:
         # Post-merge checks follow and must never mark a completed merge as failed (which could
         # cause a re-run to retry merging); step status reflects only the merge itself, while
         # check outcomes live in post-check.
-        try:
-            # Local git check, not an API response.
-            vcs.fetch(self.repo)
-            ancestor = self._merged_locally(sha)
-            result["ancestor-of-target"] = ancestor
-            if ancestor is not True:
-                return self._unchecked(
-                    result, message,
-                    f"GitLab ответил state={merged.get('state')}, но локально "
-                    f"git merge-base --is-ancestor {sha[:8]} origin/{self.target} "
-                    "этого не подтверждает",
-                )
-        # Catch any exception (not only network errors) so an unexpected check failure neither
-        # marks the merge failed nor aborts before the jira step.
-        except Exception as error:  # noqa: BLE001 - See comment above.
-            return self._unchecked(result, message, _error_words(error))
+        if self.cloneless:
+            result["ancestor-of-target"] = None
+        else:
+            try:
+                # Local git check, not an API response.
+                vcs.fetch(self.repo)
+                ancestor = self._merged_locally(sha)
+                result["ancestor-of-target"] = ancestor
+                if ancestor is not True:
+                    return self._unchecked(
+                        result, message,
+                        f"GitLab ответил state={merged.get('state')}, но локально "
+                        f"git merge-base --is-ancestor {sha[:8]} origin/{self.target} "
+                        "этого не подтверждает",
+                    )
+            # Catch any exception (not only network errors) so an unexpected check failure neither
+            # marks the merge failed nor aborts before the jira step.
+            except Exception as error:  # noqa: BLE001 - See comment above.
+                return self._unchecked(result, message, _error_words(error))
         self._confirm_source_branch_removed(result, sha)
         if self.skip_ci:
             result["post-check"] = {"ok": True, "skipped": "skip-ci"}
@@ -5809,6 +5888,60 @@ def next_hint(
 CURRENT_BRANCH_SOURCE = "текущая ветка каталога"
 
 
+_MANUAL_TARGET_PIPELINE_SOURCES = frozenset(
+    {"web", "api", "trigger", "schedule", "chat", "webide"}
+)
+
+
+def _pick_target_pipeline(found: list, *, pinned_id=None):
+    """Select the post-merge target-branch pipeline for `merge_commit_sha` and keep it pinned."""
+    items = [item for item in (found or ()) if isinstance(item, dict)]
+    if not items:
+        return None
+    if pinned_id is not None:
+        for item in items:
+            if item.get("id") == pinned_id:
+                return item
+        return None
+
+    def _earliest(candidates: list) -> dict:
+        return min(
+            candidates,
+            key=lambda item: (item.get("id") if isinstance(item.get("id"), int) else float("inf")),
+        )
+
+    push = [item for item in items if str(item.get("source") or "").lower() == "push"]
+    if push:
+        return _earliest(push)
+    non_manual = [
+        item for item in items
+        if str(item.get("source") or "").lower() not in _MANUAL_TARGET_PIPELINE_SOURCES
+    ]
+    if non_manual:
+        return _earliest(non_manual)
+    return _earliest(items)
+
+
+def _reject_repo_slug(repo: str, project="") -> None:
+    """Fail fast when --repo receives a GitLab project slug instead of a local directory."""
+    slug = gitlab.project_path_from_repo(repo)
+    if not slug:
+        return
+    if str(project or "").strip():
+        raise ConfigError(
+            f"параметр --repo \"{repo}\" не существует как локальный каталог и похож на путь "
+            "проекта GitLab – передавайте в --repo локальный путь рабочего дерева git "
+            "(или не указывайте --repo для создания MR без локального каталога при заданных "
+            "--project, --source и --target)"
+        )
+    raise ConfigError(
+        f"параметр --repo \"{repo}\" не существует как локальный каталог и похож на путь "
+        f"проекта GitLab – укажите проект параметром --project {slug} и локальный путь "
+        f"рабочего дерева в --repo <путь> (либо создайте MR без локального каталога, задав "
+        f"--project {slug} --source <ветка> --target <цель>)"
+    )
+
+
 def _current_source(repo: str) -> tuple[str, str]:
     """Resolve the default MR branch from the current branch in --repo, returning (branch, origin).
 
@@ -5819,7 +5952,8 @@ def _current_source(repo: str) -> tuple[str, str]:
     if not vcs.is_repo(folder):
         raise ConfigError(
             f"не указана ветка (--source), а каталог {folder} не рабочее дерево git: "
-            "ветку по умолчанию взять неоткуда"
+            "ветку по умолчанию взять неоткуда (укажите --repo <путь> или задайте "
+            "--project, --source и --target для работы без локального клона)"
         )
     current = vcs.current_branch(folder)
     if not current:
@@ -6237,7 +6371,11 @@ def mr_create(
     rules (`include: local`, `cirules`) match changed files with an MR-pipeline job,
     in which case `pipeline` times out after `NO_PIPELINE_GRACE` seconds.
     """
+    _reject_repo_slug(repo, project)
     source = (source or "").strip()
+    explicit_source = bool(source)
+    explicit_project = bool(str(project or "").strip())
+    explicit_target = bool((target or "").strip())
     source_note = "аргумент --source"
     if not source:
         source, source_note = _current_source(repo)
@@ -6303,12 +6441,13 @@ def mr_create(
         merge=merge,
         merge_key="--merge",
         no_pipeline_ok=no_pipeline_ok,
+        allow_cloneless=bool(explicit_source and explicit_project and explicit_target),
         branch_source=source_note,
         command=rerun_command(
             "mr-create",
             source=source,
             issue=(issue or "").strip(),
-            repo=repo if repo not in ("", ".") else None,
+            repo=repo if repo not in ("", ".") and not gitlab.project_path_from_repo(repo) else None,
             project=project or None,
             target=target,
             profile=profile.argument,
@@ -6342,6 +6481,24 @@ def mr_create(
 
 
 # -- Confluence: export baseline and publish prepared file ---------------------
+
+
+def _resolve_str_alias(
+    primary="",
+    alias="",
+    *,
+    primary_name: str,
+    alias_name: str,
+    label: str,
+) -> str:
+    """Resolve a string parameter and its alias before making network calls."""
+    first = "" if primary is None else str(primary).strip()
+    second = "" if alias is None else str(alias).strip()
+    if first and second and first != second:
+        raise ConfigError(
+            f"указаны два разных {label}: {primary_name}={first} и {alias_name}={second}; оставьте один"
+        )
+    return first or second
 
 
 def _resolve_page_id(
@@ -6700,6 +6857,7 @@ def page_versions(
 def template_export(
     template_id: str = "",
     *,
+    id: str = "",  # noqa: A002 - alias of template
     profile=None,
     space: str = "",
     out: str = "",
@@ -6720,7 +6878,9 @@ def template_export(
     returns its headers and the first 1000 characters of storage (or the full content with
     `body`). Without an ID, lists templates in `space` (defaulting to the profile space).
     """
-    template_id = str(template_id or "").strip()
+    template_id = _resolve_str_alias(
+        template_id, id, primary_name="template", alias_name="id", label="идентификатора шаблона"
+    )
     space = (space or "").strip() or (profile.confluence.space if profile else "")
     if not template_id and not space:
         raise ConfigError(
@@ -8058,6 +8218,7 @@ def page_publish(
 def _page_publish(
     file: str = "",
     *,
+    body_file: str = "",
     from_md: str = "",
     section: str = "",
     budgets=(),
@@ -8072,6 +8233,7 @@ def _page_publish(
     force: bool = False,
     base_version: str = "",
     message: str = "",
+    version_message: str = "",
     base: str = "",
     user: str = "",
     password_env: str = "",
@@ -8093,6 +8255,16 @@ def _page_publish(
     """
     from . import pdoc
 
+    file = _resolve_str_alias(
+        file, body_file, primary_name="file", alias_name="body_file", label="пути к файлу"
+    )
+    message = _resolve_str_alias(
+        message,
+        version_message,
+        primary_name="message",
+        alias_name="version_message",
+        label="комментария версии",
+    )
     has_file = bool((file or "").strip())
     has_md = bool((from_md or "").strip())
     section = (section or "").strip()

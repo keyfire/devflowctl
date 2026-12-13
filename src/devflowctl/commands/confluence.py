@@ -378,6 +378,7 @@ def confluence_template(
     /,
     *,
     template="",
+    id="",  # noqa: A002 - option name --id is user-visible
     profile="",
     space="",
     out="",
@@ -391,15 +392,18 @@ def confluence_template(
     insecure=False,
 ):
     """Handler for reading a space template."""
+    resolved = taskclose._resolve_str_alias(
+        template, id, primary_name="template", alias_name="id", label="идентификатора шаблона"
+    )
     contour = _profile(profile)
     what = (
-        f"шаблон {template}"
-        if template
+        f"шаблон {resolved}"
+        if resolved
         else f"шаблоны пространства {space or contour.confluence.space}"
     )
     runtime.say(f"Confluence {what} (контур {contour.name})")
     return taskclose.template_export(
-        template or "",
+        resolved,
         profile=contour,
         space=space or "",
         out=out or "",
@@ -424,10 +428,15 @@ CONFLUENCE_TEMPLATE = Spec(
         Option(
             "template",
             help=(
-                "идентификатор шаблона, например 10020 (принимается и ключом --template); "
+                "идентификатор шаблона, например 10020 (принимается и ключом --template или --id); "
                 "без него – перечень шаблонов пространства"
             ),
             cli_alias="--template",
+        ),
+        Option(
+            "--id",
+            alias_of="template",
+            help="синоним template: идентификатор шаблона, например 10020",
         ),
         Option("--profile", help=PROFILE_HELP),
         Option("--space", help="ключ пространства для перечня (по умолчанию из профиля контура)"),
@@ -535,6 +544,7 @@ def confluence_publish(
     /,
     *,
     file="",  # noqa: A002 - argument name is user-visible
+    body_file="",
     from_md="",
     section="",
     budget=(),
@@ -550,6 +560,7 @@ def confluence_publish(
     force=False,
     base_version="",
     message="",
+    version_message="",
     out="",
     base="",
     user="",
@@ -562,11 +573,21 @@ def confluence_publish(
     resolved_page = taskclose._resolve_page_id(
         page, page_id, required=False, label="страницы Confluence"
     )
+    resolved_file = taskclose._resolve_str_alias(
+        file, body_file, primary_name="file", alias_name="body_file", label="пути к файлу"
+    )
+    resolved_message = taskclose._resolve_str_alias(
+        message,
+        version_message,
+        primary_name="message",
+        alias_name="version_message",
+        label="комментария версии",
+    )
     contour = _profile(profile)
-    source_label = from_md or file or ""
+    source_label = from_md or resolved_file or ""
     runtime.say(f"Confluence {'публикация' if apply else 'сухой прогон'}: {source_label}")
     report = taskclose.page_publish(
-        file or "",
+        resolved_file,
         from_md=from_md or "",
         section=section or "",
         budgets=listed(budget),
@@ -580,7 +601,7 @@ def confluence_publish(
         apply=bool(apply),
         force=bool(force),
         base_version=base_version or "",
-        message=message or "",
+        message=resolved_message,
         out=out or "",
         base=base or "",
         user=user or "",
@@ -603,8 +624,16 @@ CONFLUENCE_PUBLISH = Spec(
     arguments=[
         Option(
             "file",
-            help="файл UTF-8 со storage-разметкой страницы (необязателен при --from-md)",
+            help=(
+                "файл UTF-8 со storage-разметкой страницы (необязателен при --from-md; "
+                "принимается и ключом --file или --body-file)"
+            ),
             cli_alias="--file",
+        ),
+        Option(
+            "--body-file",
+            alias_of="file",
+            help="синоним file: файл UTF-8 со storage-разметкой страницы",
         ),
         Option(
             "--from-md",
@@ -676,8 +705,13 @@ CONFLUENCE_PUBLISH = Spec(
             "--message",
             help=(
                 "комментарий к новой версии страницы (только при обновлении --page; "
-                "попадает в историю версий Confluence)"
+                "попадает в историю версий Confluence; принимается и --version-message)"
             ),
+        ),
+        Option(
+            "--version-message",
+            alias_of="message",
+            help="синоним --message: комментарий к новой версии страницы",
         ),
         Option(
             "--out",
@@ -1568,6 +1602,7 @@ def confluence_search(
     cql="",
     title="",
     text="",
+    query="",
     space="",
     limit=searchops.DEFAULT_CONFLUENCE_SEARCH_LIMIT,
     start=0,
@@ -1580,12 +1615,15 @@ def confluence_search(
     insecure=False,
 ):
     """Handler for the Confluence page search command."""
+    resolved_text = taskclose._resolve_str_alias(
+        text, query, primary_name="text", alias_name="query", label="текста поиска"
+    )
     contour = _profile(profile)
     runtime.say(f"Confluence search (контур {contour.name})")
     return searchops.confluence_search(
         cql=cql or "",
         title=title or "",
-        text=text or "",
+        text=resolved_text,
         space=space or "",
         limit=searchops.DEFAULT_CONFLUENCE_SEARCH_LIMIT if limit is None else int(limit),
         start=0 if start is None else int(start),
@@ -1614,7 +1652,12 @@ CONFLUENCE_SEARCH = Spec(
             ),
         ),
         Option("--title", help="фильтр по заголовку страницы (title ~ ...)"),
-        Option("--text", help="фильтр по содержимому страницы (text ~ ...)"),
+        Option("--text", help="фильтр по содержимому страницы (text ~ ...; принимается и --query)"),
+        Option(
+            "--query",
+            alias_of="text",
+            help="синоним --text: фильтр по содержимому страницы (text ~ ...)",
+        ),
         Option("--space", help="ключ пространства Confluence (space = ...)"),
         Option(
             "--limit",

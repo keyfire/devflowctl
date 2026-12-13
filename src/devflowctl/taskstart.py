@@ -2200,6 +2200,7 @@ def issue_comment(
     profile=None,
     body: str = "",
     body_file: str = "",
+    file: str = "",  # noqa: A002 - alias of body_file
     apply: bool = False,
     base: str = "",
     user: str = "",
@@ -2219,7 +2220,13 @@ def issue_comment(
         raise ConfigError("не указан ключ задачи (--issue), например WEB-256")
     has_body = body is not None and str(body) != ""
     raw_body = "" if body is None else str(body)
-    body_file = "" if body_file is None else str(body_file).strip()
+    first_file = "" if body_file is None else str(body_file).strip()
+    alias_file = "" if file is None else str(file).strip()
+    if first_file and alias_file and first_file != alias_file:
+        raise ConfigError(
+            f"указаны два разных файла комментария: body_file={first_file} и file={alias_file}; оставьте один"
+        )
+    body_file = first_file or alias_file
     if has_body and body_file:
         raise ConfigError(
             "передайте текст комментария либо ключом --body, либо файлом --body-file, "

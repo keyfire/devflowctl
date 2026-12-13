@@ -78,6 +78,7 @@ def ci_jobs(
     /,
     *,
     pipeline=0,
+    pipeline_id=None,
     mr=0,
     branch="",
     failed=False,
@@ -90,9 +91,12 @@ def ci_jobs(
     insecure=False,
 ):
     """Handler for the ci-jobs command."""
+    resolved_pipeline = gitlabread._resolve_int_alias(
+        pipeline, pipeline_id, "pipeline", "pipeline_id", "номера конвейера"
+    )
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return gitlabread.ci_jobs(
-        pipeline=int(pipeline or 0), mr=int(mr or 0), branch=branch or "", failed=bool(failed),
+        pipeline=resolved_pipeline, mr=int(mr or 0), branch=branch or "", failed=bool(failed),
         **common,
     )
 
@@ -125,13 +129,16 @@ def ci_trace(
     /,
     *,
     job=0,
+    job_id=None,
     name="",
     pipeline=0,
+    pipeline_id=None,
     mr=0,
     branch="",
     tail=gitlabread.DEFAULT_TAIL,
     head=0,
     grep="",
+    match="",
     errors=False,
     context=gitlabread.DEFAULT_CONTEXT,
     raw=False,
@@ -149,11 +156,16 @@ def ci_trace(
     insecure=False,
 ):
     """Handler for the ci-trace command."""
+    resolved_job = gitlabread._resolve_int_alias(job, job_id, "job", "job_id", "номера джобы")
+    resolved_pipeline = gitlabread._resolve_int_alias(
+        pipeline, pipeline_id, "pipeline", "pipeline_id", "номера конвейера"
+    )
+    resolved_grep = gitlabread._resolve_pattern_alias(_grep_patterns(grep), _grep_patterns(match))
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return gitlabread.ci_trace(
-        job=int(job or 0),
+        job=resolved_job,
         name=name or "",
-        pipeline=int(pipeline or 0),
+        pipeline=resolved_pipeline,
         mr=int(mr or 0),
         branch=branch or "",
         # Zero is a meaningful value (entire log), so "or" cannot be used here.
@@ -162,7 +174,7 @@ def ci_trace(
         # Patterns are passed as a list verbatim: leading/trailing whitespace is part of the
         # pattern. A single string (from Python callers or older elemctl cores) is normalized to
         # a list.
-        grep=_grep_patterns(grep),
+        grep=resolved_grep,
         errors=bool(errors),
         context=gitlabread.DEFAULT_CONTEXT if context is None else int(context),
         raw=bool(raw),
@@ -180,7 +192,8 @@ CI_TRACE = Spec(
     help=CI_TRACE_HELP,
     handler=ci_trace,
     arguments=[
-        Option("--job", type=int, help="номер джобы (показывает ci-jobs)"),
+        Option("--job", type=int, help="номер джобы (показывает ci-jobs; принимается и --job-id)"),
+        Option("--job-id", type=int, alias_of="job", help="синоним --job: номер джобы"),
         Option(
             "--name",
             help=(
@@ -215,8 +228,14 @@ CI_TRACE = Spec(
                 "хвост залит прогрессом. Текст со скобками и точками экранируется "
                 r"(\(, \.); негодное выражение – отказ до первого запроса. В отчёте – "
                 "blocks с номерами строк и счётчик matches. Несколько выражений – строка "
-                "берется, если нашлось любое из них"
+                "берется, если нашлось любое из них (принимается и --match)"
             ),
+            multiple=True,
+        ),
+        Option(
+            "--match",
+            alias_of="grep",
+            help="синоним --grep: регулярное выражение для поиска фрагментов лога",
             multiple=True,
         ),
         Option(
@@ -297,6 +316,7 @@ def ci_artifact(
     archive=False,
     list_paths=False,
     out="",
+    output="",
     profile="",
     project="",
     repo=".",
@@ -306,13 +326,14 @@ def ci_artifact(
     insecure=False,
 ):
     """Handler for the ci-artifact command."""
+    resolved_out = gitlabread._resolve_str_alias(out, output, "out", "output", "пути сохранения")
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return gitlabread.ci_artifact(
         job=int(job or 0),
         path=path or "",
         archive=bool(archive),
         list_paths=bool(list_paths),
-        out=out or "",
+        out=resolved_out,
         **common,
     )
 
@@ -338,12 +359,17 @@ CI_ARTIFACT = Spec(
             "--out",
             help=(
                 "файл, куда записать артефакт побайтно (обязателен: двоичное в stdout не "
-                "печатается)"
+                "печатается; принимается и --output)"
             ),
             cli_help=(
                 "файл, куда записать артефакт побайтно (обязателен: двоичное в stdout не "
-                "печатается); отчёт – ключом --report"
+                "печатается; принимается и --output); отчёт – ключом --report"
             ),
+        ),
+        Option(
+            "--output",
+            alias_of="out",
+            help="синоним --out: файл, куда записать артефакт побайтно",
         ),
         *_gitlab_options(),
     ],
@@ -575,6 +601,7 @@ def ci_packages(
     apply=False,
     package_type="",
     package_name="",
+    name="",
     order_by="created_at",
     sort="desc",
     limit=gitlabread.DEFAULT_PACKAGES_LIMIT,
@@ -587,6 +614,9 @@ def ci_packages(
     insecure=False,
 ):
     """Handler for the ci-packages command."""
+    resolved_name = gitlabread._resolve_str_alias(
+        package_name, name, "package_name", "name", "имени пакета"
+    )
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return gitlabread.ci_packages(
         package_id=package_id,
@@ -596,7 +626,7 @@ def ci_packages(
         delete_file=delete_file,
         apply=bool(apply),
         package_type=package_type or "",
-        package_name=package_name or "",
+        package_name=resolved_name,
         order_by=order_by or "created_at",
         sort=sort or "desc",
         limit=gitlabread.DEFAULT_PACKAGES_LIMIT if (limit is None or limit == "") else limit,
@@ -642,7 +672,8 @@ CI_PACKAGES = Spec(
             help="выполнить удаление файла пакета (--delete-file; без ключа – сухой прогон)",
         ),
         Option("--package-type", help="тип пакета (pypi, generic, npm, maven и т.д.)"),
-        Option("--package-name", help="фильтр по имени пакета"),
+        Option("--package-name", help="фильтр по имени пакета (принимается и --name)"),
+        Option("--name", alias_of="package_name", help="синоним --package-name: фильтр по имени пакета"),
         Option("--order-by", default="created_at", help="поле сортировки (created_at, name, version, type)"),
         Option("--sort", default="desc", choices=("desc", "asc"), help="направление сортировки"),
         Option(

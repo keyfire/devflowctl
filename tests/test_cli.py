@@ -1428,3 +1428,138 @@ def test_cli_parses_issue_get_attachments_and_confluence_get_format_and_diff():
     assert cg.version == 7
     assert cg.diff_version == 5
     assert cg.body is True
+
+
+def test_cli_parameter_aliases_and_positional_issue_keys():
+    """Unified parameter aliases across CI, Confluence, and Jira commands and positional issue keys."""
+    parser = cli.build_parser()
+
+    assert parser.parse_args(["ci-packages", "--name", "demo-pkg"]).package_name == "demo-pkg"
+    assert parser.parse_args(["ci-jobs", "--pipeline-id", "501"]).pipeline == 501
+    trace_args = parser.parse_args([
+        "ci-trace", "--job-id", "77", "--match", "ERROR", "--match", "FAIL",
+    ])
+    assert trace_args.job == 77
+    assert trace_args.grep == ["ERROR", "FAIL"]
+    assert parser.parse_args(["ci-trace", "--name", "unit", "--pipeline-id", "502"]).pipeline == 502
+    art_args = parser.parse_args(["ci-artifact", "--job", "77", "--path", "a.xml", "--output", "out.xml"])
+    assert art_args.out == "out.xml"
+    assert parser.parse_args(["confluence-search", "--query", "release notes"]).text == "release notes"
+    pub_args = parser.parse_args([
+        "confluence-publish", "--body-file", "page.xml", "--page", "100", "--version-message", "update",
+    ])
+    assert pub_args.file == "page.xml"
+    assert pub_args.message == "update"
+    assert parser.parse_args(["confluence-template", "--id", "10020"]).template == "10020"
+    assert parser.parse_args(["confluence-template"]).template is None
+
+    comment_pos = parser.parse_args(["issue-comment", "WEB-10", "--file", "note.txt"])
+    assert comment_pos.issue == "WEB-10"
+    assert comment_pos.body_file == "note.txt"
+    assert parser.parse_args(["issue-comment", "--issue", "WEB-10", "--file", "note.txt"]).body_file == "note.txt"
+    assert parser.parse_args(["issue-update", "WEB-10", "--summary", "New"]).issue == "WEB-10"
+
+    for bad in (
+        ["ci-packages", "--package-name", "a", "--name", "b"],
+        ["ci-jobs", "--pipeline", "1", "--pipeline-id", "2"],
+        ["ci-trace", "--job", "1", "--job-id", "2"],
+        ["ci-trace", "--pipeline", "1", "--pipeline-id", "2"],
+        ["ci-trace", "--job", "1", "--grep", "a", "--match", "b"],
+        ["ci-artifact", "--job", "1", "--path", "a", "--out", "x", "--output", "y"],
+        ["confluence-search", "--text", "a", "--query", "b"],
+        ["confluence-publish", "a.xml", "--body-file", "b.xml"],
+        ["confluence-publish", "--file", "a.xml", "--body-file", "b.xml"],
+        ["confluence-publish", "a.xml", "--message", "m1", "--version-message", "m2"],
+        ["confluence-template", "10020", "--id", "10021"],
+        ["confluence-template", "--template", "10020", "--id", "10021"],
+        ["issue-comment", "WEB-1", "--issue", "WEB-2", "--body", "x"],
+        ["issue-comment", "WEB-1", "--key", "WEB-2", "--body", "x"],
+        ["issue-comment", "WEB-1", "--body-file", "a.txt", "--file", "b.txt"],
+        ["issue-update", "WEB-1", "--issue", "WEB-2", "--summary", "x"],
+        ["issue-update", "WEB-1", "--key", "WEB-2", "--summary", "x"],
+        ["issue-update", "--summary", "x"],
+        ["issue-comment", "--body", "x"],
+    ):
+        with pytest.raises(SystemExit):
+            parser.parse_args(bad)
+
+
+def test_command_aliases_reject_conflicting_values_before_network():
+    """Conflicting primary and alias values fail immediately with ConfigError before any network call."""
+    from devflowctl.errors import ConfigError
+
+    cases = (
+        (commands.CI_PACKAGES, {"package_name": "a", "name": "b"}),
+        (commands.CI_JOBS, {"pipeline": 10, "pipeline_id": 20}),
+        (commands.CI_TRACE, {"job": 10, "job_id": 20}),
+        (commands.CI_TRACE, {"pipeline": 10, "pipeline_id": 20}),
+        (commands.CI_TRACE, {"job": 10, "grep": ["a"], "match": ["b"]}),
+        (commands.CI_ARTIFACT, {"job": 10, "path": "a.txt", "out": "a", "output": "b"}),
+        (commands.CONFLUENCE_SEARCH, {"text": "alpha", "query": "beta"}),
+        (commands.CONFLUENCE_PUBLISH, {"file": "a.xml", "body_file": "b.xml"}),
+        (commands.CONFLUENCE_PUBLISH, {"file": "a.xml", "message": "m1", "version_message": "m2"}),
+        (commands.CONFLUENCE_TEMPLATE, {"template": "10020", "id": "10021"}),
+        (commands.ISSUE_COMMENT, {"issue": "WEB-1", "body_file": "a.txt", "file": "b.txt"}),
+    )
+    for spec, params in cases:
+        with pytest.raises(ConfigError):
+            commands.invoke(spec, commands.Runtime(), params)
+
+
+def test_command_aliases_forward_values_and_allow_identical_pairs(monkeypatch):
+    """Alias parameters forward resolved values to backends and accept identical primary+alias."""
+    from devflowctl import gitlabread, searchops, taskclose, taskstart
+
+    seen = {}
+
+    def record(name):
+        def _stub(*args, **kwargs):
+            seen[name] = (args, kwargs)
+            return {"ok": True}
+
+        return _stub
+
+    monkeypatch.setattr(gitlabread, "ci_packages", record("ci_packages"))
+    monkeypatch.setattr(gitlabread, "ci_jobs", record("ci_jobs"))
+    monkeypatch.setattr(gitlabread, "ci_trace", record("ci_trace"))
+    monkeypatch.setattr(gitlabread, "ci_artifact", record("ci_artifact"))
+    monkeypatch.setattr(searchops, "confluence_search", record("confluence_search"))
+    monkeypatch.setattr(taskclose, "page_publish", record("page_publish"))
+    monkeypatch.setattr(taskclose, "template_export", record("template_export"))
+    monkeypatch.setattr(taskstart, "issue_comment", record("issue_comment"))
+
+    commands.invoke(commands.CI_PACKAGES, commands.Runtime(), {"name": "demo-pkg"})
+    assert seen["ci_packages"][1]["package_name"] == "demo-pkg"
+    commands.invoke(commands.CI_PACKAGES, commands.Runtime(), {"package_name": "demo-pkg", "name": "demo-pkg"})
+    assert seen["ci_packages"][1]["package_name"] == "demo-pkg"
+
+    commands.invoke(commands.CI_JOBS, commands.Runtime(), {"pipeline_id": 501})
+    assert seen["ci_jobs"][1]["pipeline"] == 501
+    commands.invoke(commands.CI_JOBS, commands.Runtime(), {"pipeline": 501, "pipeline_id": 501})
+    assert seen["ci_jobs"][1]["pipeline"] == 501
+
+    commands.invoke(commands.CI_TRACE, commands.Runtime(), {"job_id": 77, "match": ["ERROR"], "pipeline_id": 502})
+    assert seen["ci_trace"][1]["job"] == 77
+    assert seen["ci_trace"][1]["grep"] == ["ERROR"]
+    assert seen["ci_trace"][1]["pipeline"] == 502
+
+    commands.invoke(commands.CI_ARTIFACT, commands.Runtime(), {"job": 77, "path": "a.xml", "output": "out.xml"})
+    assert seen["ci_artifact"][1]["out"] == "out.xml"
+
+    commands.invoke(commands.CONFLUENCE_SEARCH, commands.Runtime(), {"query": "architecture"})
+    assert seen["confluence_search"][1]["text"] == "architecture"
+
+    commands.invoke(
+        commands.CONFLUENCE_PUBLISH,
+        commands.Runtime(),
+        {"body_file": "page.xml", "version_message": "sync", "page": "100"},
+    )
+    assert seen["page_publish"][0][0] == "page.xml"
+    assert seen["page_publish"][1]["message"] == "sync"
+
+    commands.invoke(commands.CONFLUENCE_TEMPLATE, commands.Runtime(), {"id": "10020"})
+    assert seen["template_export"][0][0] == "10020"
+
+    commands.invoke(commands.ISSUE_COMMENT, commands.Runtime(), {"issue": "WEB-10", "file": "note.txt"})
+    assert seen["issue_comment"][0][0] == "WEB-10"
+    assert seen["issue_comment"][1]["body_file"] == "note.txt"

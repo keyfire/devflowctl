@@ -198,6 +198,7 @@ def confluence_search(
     cql: str = "",
     title: str = "",
     text: str = "",
+    query: str = "",
     space: str = "",
     limit: int = DEFAULT_CONFLUENCE_SEARCH_LIMIT,
     start: int = 0,
@@ -211,7 +212,14 @@ def confluence_search(
     client=None,
 ) -> dict:
     """Search Confluence pages by CQL or simple filters (read-only)."""
-    query = confluence.build_cql(cql=cql, title=title, text=text, space=space)
+    first_text = "" if text is None else str(text).strip()
+    alias_text = "" if query is None else str(query).strip()
+    if first_text and alias_text and first_text != alias_text:
+        raise ConfigError(
+            f"указаны два разных текста поиска: text={first_text} и query={alias_text}; оставьте один"
+        )
+    resolved_text = first_text or alias_text
+    built = confluence.build_cql(cql=cql, title=title, text=resolved_text, space=space)
     limit_val = _positive_limit(limit, DEFAULT_CONFLUENCE_SEARCH_LIMIT)
     start_val = _non_negative_start(start)
     if client is None:
@@ -224,11 +232,11 @@ def confluence_search(
             verify_tls=verify_tls,
             timeout=timeout,
         )
-    data, reply = confluence.search(client, query, limit=limit_val, start=start_val)
+    data, reply = confluence.search(client, built, limit=limit_val, start=start_val)
     if not data:
         return {
             "ok": False,
-            "cql": query,
+            "cql": built,
             **reply.brief(),
             "error": confluence.explain(reply, "поиск Confluence"),
         }
@@ -247,7 +255,7 @@ def confluence_search(
     truncated = confluence.has_more(reply) or ((start_at + len(cards)) < total_val)
     return {
         "ok": True,
-        "cql": query,
+        "cql": built,
         "start": start_at,
         "limit": limit_val,
         "total": total_val,

@@ -225,8 +225,13 @@ ISSUE_UPDATE = Spec(
     compact=brief.update_answer,
     compact_note=UPDATE_NOTE,
     arguments=[
-        Option("--issue", help="ключ задачи, например WEB-42 (принимается и ключом --key)", required=True),
-        Option("--key", help="синоним --issue: ключ задачи, например WEB-42", alias_of="issue"),
+        Option(
+            "issue",
+            help="ключ задачи, например WEB-42 (принимается и ключом --issue или --key)",
+            required=True,
+            cli_alias="--issue",
+        ),
+        Option("--key", help="синоним issue: ключ задачи, например WEB-42", alias_of="issue"),
         Option("--profile", help=PROFILE_HELP),
         Option("--summary", help="новая тема задачи"),
         Option(
@@ -399,6 +404,7 @@ def issue_comment(
     profile="",
     body="",
     body_file="",
+    file="",  # noqa: A002 - option name --file is user-visible
     apply=False,
     jira_base="",
     user="",
@@ -408,13 +414,22 @@ def issue_comment(
 ):
     """Handler for the issue comment command."""
     resolved = issueops.resolve_issue_key(issue, key, "--issue")
+    first_file = "" if body_file is None else str(body_file).strip()
+    alias_file = "" if file is None else str(file).strip()
+    if first_file and alias_file and first_file != alias_file:
+        from ..errors import ConfigError
+
+        raise ConfigError(
+            f"указаны два разных файла комментария: body_file={first_file} и file={alias_file}; оставьте один"
+        )
+    resolved_file = first_file or alias_file
     contour = _profile(profile)
     runtime.say(f"комментарий к {resolved}: {'выполнение' if apply else 'сухой прогон'}")
     report = taskstart.issue_comment(
         resolved,
         profile=contour,
         body="" if body is None else str(body),
-        body_file=body_file or "",
+        body_file=resolved_file,
         apply=bool(apply),
         base=jira_base or "",
         user=user or "",
@@ -434,15 +449,25 @@ ISSUE_COMMENT = Spec(
     compact=brief.comment_answer,
     compact_note=COMMENT_NOTE,
     arguments=[
-        Option("--issue", help="ключ задачи, например WEB-256 (принимается и ключом --key)", required=True),
-        Option("--key", help="синоним --issue: ключ задачи, например WEB-256", alias_of="issue"),
+        Option(
+            "issue",
+            help="ключ задачи, например WEB-256 (принимается и ключом --issue или --key)",
+            required=True,
+            cli_alias="--issue",
+        ),
+        Option("--key", help="синоним issue: ключ задачи, например WEB-256", alias_of="issue"),
         Option("--body", help="текст комментария строкой (взаимоисключающе с --body-file)"),
         Option(
             "--body-file",
             help=(
                 "файл UTF-8 с текстом комментария (взаимоисключающе с --body; "
-                "рекомендуется для многострочной кириллицы в CLI)"
+                "рекомендуется для многострочной кириллицы в CLI; принимается и --file)"
             ),
+        ),
+        Option(
+            "--file",
+            alias_of="body_file",
+            help="синоним --body-file: файл UTF-8 с текстом комментария",
         ),
         Option("--profile", help=PROFILE_HELP),
         Option("--apply", type=bool, help="оставить комментарий, а не показывать план"),
