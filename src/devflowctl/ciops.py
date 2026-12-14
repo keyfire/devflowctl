@@ -672,6 +672,25 @@ def _find_package_file(items: list, selector: str) -> tuple[dict | None, str]:
     return None, ""
 
 
+def validate_generic_package_segment(value: str, *, label: str) -> str:
+    """Validate a Generic Package name or version segment against separators, spaces, and traversal."""
+    text = str(value or "").strip()
+    if not text:
+        raise ConfigError(f"{label} пустое")
+    if (
+        any(ord(char) < 32 for char in text)
+        or any(char.isspace() for char in text)
+        or "/" in text
+        or "\\" in text
+        or text in (".", "..")
+        or ".." in text
+    ):
+        raise ConfigError(
+            f'небезопасное {label} "{text}": пробелы, разделители путей и ".." запрещены'
+        )
+    return text
+
+
 def validate_packages_mode(
     *,
     package_id=None,
@@ -679,6 +698,10 @@ def validate_packages_mode(
     download: str = "",
     out: str = "",
     delete_file=None,
+    upload: bool = False,
+    package_version: str = "",
+    file: str = "",
+    remote_name: str = "",
     apply: bool = False,
     package_type: str = "",
     package_name: str = "",
@@ -686,47 +709,107 @@ def validate_packages_mode(
     """Validate ci-packages mode before network requests.
 
     Returns None for a plain package list; otherwise returns a dict of parameters for the
-    selected mode (files / download / delete-file).
+    selected mode (files / download / delete-file / upload).
     """
     pkg_id = parse_positive_int(package_id, "--package-id", "номер пакета")
     del_id = parse_positive_int(delete_file, "--delete-file", "идентификатор файла пакета")
     dl_val = (download or "").strip()
     out_val = (out or "").strip()
+    ver_val = (package_version or "").strip()
+    file_val = (file or "").strip()
+    remote_val = (remote_name or "").strip()
+    pname_val = (package_name or "").strip()
+    ptype_val = (package_type or "").strip()
     want_files = bool(files)
     want_download = bool(dl_val)
     want_delete = del_id is not None
+    want_upload = bool(upload)
 
-    if not any((pkg_id is not None, want_files, want_download, bool(out_val), want_delete, bool(apply))):
+    if not any((
+        pkg_id is not None,
+        want_files,
+        want_download,
+        bool(out_val),
+        want_delete,
+        want_upload,
+        bool(ver_val),
+        bool(file_val),
+        bool(remote_val),
+        bool(apply),
+    )):
         return None
+
+    upload_only = [
+        flag for flag, given in (
+            ("--package-version", bool(ver_val)),
+            ("--file", bool(file_val)),
+            ("--remote-name", bool(remote_val)),
+        ) if given
+    ]
+    if upload_only and not want_upload:
+        raise ConfigError(", ".join(upload_only) + " используются только вместе с --upload")
 
     actions = [
         flag for flag, enabled in (
             ("--files", want_files),
             ("--download", want_download),
             ("--delete-file", want_delete),
+            ("--upload", want_upload),
         ) if enabled
     ]
     if len(actions) > 1:
         raise ConfigError(
             "укажите одно действие для пакета: " + ", ".join(actions) + " взаимоисключающие"
         )
+
+    if want_upload:
+        if pkg_id is not None:
+            raise ConfigError("--upload не сочетается с --package-id")
+        if out_val:
+            raise ConfigError("--out используется только вместе с --download")
+        if ptype_val and ptype_val.lower() != "generic":
+            raise ConfigError(f'--upload поддерживает только тип generic, а не "{ptype_val}"')
+        if not pname_val:
+            raise ConfigError("для --upload укажите имя пакета ключом --package-name <имя>")
+        if not ver_val:
+            raise ConfigError("для --upload укажите версию пакета ключом --package-version <версия>")
+        if not file_val:
+            raise ConfigError("для --upload укажите локальный файл ключом --file <путь>")
+        if "\x00" in file_val:
+            raise ConfigError("недопустимый путь --file: содержит нулевой байт")
+        safe_pkg_name = validate_generic_package_segment(pname_val, label="имя пакета --package-name")
+        safe_pkg_ver = validate_generic_package_segment(ver_val, label="версия пакета --package-version")
+        local_path = Path(file_val)
+        if not local_path.is_file():
+            raise ConfigError(f"файл не найден – {local_path}")
+        target_name = remote_val or local_path.name
+        safe_remote = validate_safe_filename(target_name, label="имя файла --remote-name")
+        return {
+            "action": "upload",
+            "package_name": safe_pkg_name,
+            "package_version": safe_pkg_ver,
+            "file": str(local_path),
+            "remote_name": safe_remote,
+            "apply": bool(apply),
+        }
+
     if pkg_id is None:
         if actions:
             raise ConfigError(f"для {actions[0]} укажите номер пакета ключом --package-id <номер>")
         if out_val:
             raise ConfigError("--out используется только вместе с --download и --package-id")
         if apply:
-            raise ConfigError("--apply используется только вместе с --delete-file и --package-id")
+            raise ConfigError("--apply используется только вместе с --delete-file или --upload")
         raise ConfigError("укажите номер пакета ключом --package-id <номер>")
 
-    if (package_type or "").strip() or (package_name or "").strip():
+    if ptype_val or pname_val:
         raise ConfigError(
             "--package-id не сочетается с фильтрами списка пакетов --package-type / --package-name"
         )
     if out_val and not want_download:
         raise ConfigError("--out используется только вместе с --download")
     if apply and not want_delete:
-        raise ConfigError("--apply используется только вместе с --delete-file")
+        raise ConfigError("--apply используется только вместе с --delete-file или --upload")
 
     if want_download:
         validate_safe_out_path(out_val)
@@ -752,14 +835,149 @@ def ci_packages_action(
     client=None,
     log=None,
 ) -> dict:
-    """Execute extended ci-packages action: files, download, or delete-file."""
+    """Execute extended ci-packages action: files, download, delete-file, or upload."""
     action = mode["action"]
-    pkg_id = mode["package_id"]
     cap = parse_limit(limit, DEFAULT_PACKAGE_FILES_LIMIT)
     reader = _reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
         token_env=token_env, verify_tls=verify_tls, timeout=timeout, log=log,
     )
+
+    if action == "upload":
+        pkg_name = mode["package_name"]
+        pkg_version = mode["package_version"]
+        local_path = Path(mode["file"])
+        remote_name = mode["remote_name"]
+        apply = bool(mode.get("apply"))
+        try:
+            content = local_path.read_bytes()
+        except OSError as error:
+            raise ConfigError(f"не удалось прочитать файл {local_path} – {error}") from error
+        size = len(content)
+        digest = hashlib.sha256(content).hexdigest()
+        upload_path = (
+            f"projects/{_proj(reader.project)}/packages/generic/"
+            f"{quote(pkg_name, safe='')}/{quote(pkg_version, safe='')}/{quote(remote_name, safe='')}"
+        )
+        endpoint = f"PUT /{upload_path}"
+        upload_meta = {
+            "package-type": "generic",
+            "package-name": pkg_name,
+            "package-version": pkg_version,
+            "file": str(local_path.resolve()),
+            "remote-name": remote_name,
+            "bytes": size,
+            "size": size,
+            "sha256": digest,
+            "endpoint": endpoint,
+        }
+        if not apply:
+            reader.say(
+                f'сухой прогон ci-packages --upload: "{remote_name}" ({size} байт) -> '
+                f"{pkg_name}@{pkg_version} проекта {reader.project}"
+            )
+            return reader.report(
+                mode="dry-run",
+                action="upload",
+                status="planned",
+                needs="--apply",
+                **upload_meta,
+                message=(
+                    f'будет загружен файл "{remote_name}" ({size} байт) в пакет '
+                    f'generic "{pkg_name}" версии {pkg_version} проекта {reader.project}'
+                ),
+            )
+        reader.say(
+            f'загрузка файла "{remote_name}" ({size} байт) в {pkg_name}@{pkg_version} '
+            f"проекта {reader.project}"
+        )
+        put_reply = reader.client.put(
+            upload_path,
+            data=content,
+            headers={"Content-Type": "application/octet-stream"},
+            retry=False,
+        )
+        if not put_reply.ok:
+            return reader.refuse(
+                gitlab.explain(
+                    put_reply,
+                    f'загрузка файла "{remote_name}" в пакет {pkg_name}@{pkg_version}',
+                ),
+                mode="apply",
+                action="upload",
+                **upload_meta,
+                **put_reply.brief(),
+            )
+        pkgs, pkgs_reply = gitlab.project_packages(
+            reader.client,
+            reader.project,
+            package_type="generic",
+            package_name=pkg_name,
+            limit=gitlab.PER_PAGE,
+        )
+        matched_pkg = (
+            next(
+                (
+                    item for item in pkgs
+                    if isinstance(item, dict)
+                    and str(item.get("name") or "") == pkg_name
+                    and str(item.get("version") or "") == pkg_version
+                ),
+                None,
+            )
+            if pkgs_reply.ok
+            else None
+        )
+        verified = False
+        matched_file = None
+        pkg_id_found = matched_pkg.get("id") if matched_pkg else None
+        if pkg_id_found is not None:
+            pf_path = f"projects/{_proj(reader.project)}/packages/{pkg_id_found}/package_files"
+            pf_items, pf_reply, _ = gitlab.paged(reader.client, pf_path)
+            if pf_reply.ok and isinstance(pf_items, list):
+                candidates = [
+                    item for item in pf_items
+                    if isinstance(item, dict) and str(item.get("file_name") or "") == remote_name
+                ]
+                for item in reversed(candidates):
+                    remote_sha = str(item.get("file_sha256") or "").strip().lower()
+                    if remote_sha and remote_sha == digest.lower():
+                        matched_file = item
+                        verified = True
+                        break
+                if not verified:
+                    for item in reversed(candidates):
+                        if not str(item.get("file_sha256") or "").strip() and item.get("size") == size:
+                            matched_file = item
+                            verified = True
+                            break
+        if not verified:
+            return reader.refuse(
+                f'файл "{remote_name}" в пакете generic "{pkg_name}" версии {pkg_version} '
+                "не подтвержден при перечитывании Package Registry",
+                mode="apply",
+                action="upload",
+                **{**upload_meta, "package-id": pkg_id_found, "verified": False},
+            )
+        file_card = _package_file_card(matched_file)
+        return reader.report(
+            mode="apply",
+            action="upload",
+            status="uploaded",
+            **{
+                **upload_meta,
+                "package-id": pkg_id_found,
+                "file-id": matched_file.get("id"),
+                "verified": True,
+                "file-card": file_card,
+            },
+            message=(
+                f'загружен файл "{remote_name}" ({size} байт) в пакет '
+                f'generic "{pkg_name}" версии {pkg_version} (подтверждено перечитыванием)'
+            ),
+        )
+
+    pkg_id = mode["package_id"]
     files_path = f"projects/{_proj(reader.project)}/packages/{pkg_id}/package_files"
 
     if action == "files":

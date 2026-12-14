@@ -213,7 +213,7 @@ Pass `--profile <name-or-path>` to `devflowctl mcp` to pin a default profile for
 
 - **Compact replies by default**: every MCP tool omits bulky raw payloads and returns the verdict, identifiers, counters and changed fields to keep agent context windows lean. Pass `full=true` on any tool call when you need the complete JSON report.
 - **Dry-run by default**: mutating tools return an execution plan unless `apply=true` is passed; irreversible steps (merging an MR, closing an issue, overwriting another author's page) require `apply=true` and `force=true`.
-- **Strict argument checking**: unknown parameter names are rejected before any network call with closest-match suggestions.
+- **Strict argument checking and structured errors**: unknown parameter names, invalid values and API failures return a structured JSON payload `{"ok": false, "error": ..., "hint": ...}` instead of opaque tool exceptions.
 - **Background CLI for multi-minute waits**: tools that wait on CI pipelines (`task_close`, `mr_create` with `merge=true`, `target_push`, `wait`) cap in-process MCP wait budgets so the MCP client transport does not time out; launch `devflowctl` as a background shell command when waiting on long pipelines.
 
 ### Tools
@@ -251,7 +251,7 @@ Pass `--profile <name-or-path>` to `devflowctl mcp` to pin a default profile for
 | `ci_play` | Trigger a manual GitLab CI job with optional variables (`KEY=VALUE` list or `{KEY: VALUE}` dict; dry-run by default). |
 | `ci_vars` | List GitLab project CI/CD variable metadata strictly without secret values. |
 | `ci_runners` | List GitLab project runners with status, tag and paused filters. |
-| `ci_packages` | List packages in the GitLab project Package Registry, inspect files, download or delete. |
+| `ci_packages` | List packages in the GitLab project Package Registry, inspect files, download, upload generic packages or delete. |
 | `ci_registry` | List GitLab Container Registry repositories and image tags. |
 | `ci_triggers` | List GitLab pipeline triggers with secret tokens masked. |
 | `repo_file` | Read a text or binary file from any GitLab branch, tag or commit without a local clone. |

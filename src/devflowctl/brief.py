@@ -2447,7 +2447,7 @@ def create_answer(report, name: str = "") -> dict:
         return dict(report)
     answer = _kept(report, KEEP_ALWAYS + ("mode", "status", "issue", "key", "url", "verified"))
     if report.get("status") == "planned":
-        answer.update(_kept(report, ("message", "needs")))
+        answer.update(_kept(report, ("message", "needs", "allowed-values")))
     _markup_brief(answer, report)
     answer.update(_kept(report, ("warning", "out", "report-file")))
     return answer

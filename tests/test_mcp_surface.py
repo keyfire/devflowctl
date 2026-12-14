@@ -45,9 +45,12 @@ def test_mcp_doctor_runs_and_rejects_unknown_arguments(tmp_path):
     assert payload["process"]["surface"] == "mcp"
     assert payload["profile"]["path"] == str(prof.resolve())
 
-    with pytest.raises(Exception) as exc:
+    bad = mcp_server.call_result_dict(
         _run(server.call_tool("doctor", {"reop": str(tmp_path)}))
-    assert "repo" in str(exc.value)
+    )
+    assert bad["ok"] is False
+    assert "repo" in bad["error"]
+    assert bad.get("hint")
 
 
 def test_mcp_english_language_switches_tool_descriptions():
@@ -151,7 +154,7 @@ def test_mcp_ci_run_and_ci_play_accept_dict_and_list_variables(tmp_path, monkeyp
         {"key": "RETRIES", "value": "3", "masked": False},
     ]
 
-    with pytest.raises(Exception):
+    conflict_err = mcp_server.call_result_dict(
         _run(
             server.call_tool(
                 "ci_run",
@@ -163,8 +166,11 @@ def test_mcp_ci_run_and_ci_play_accept_dict_and_list_variables(tmp_path, monkeyp
                 },
             )
         )
+    )
+    assert conflict_err["ok"] is False
+    assert "A" in conflict_err["error"] and conflict_err.get("hint")
 
-    with pytest.raises(Exception):
+    bad_key_err = mcp_server.call_result_dict(
         _run(
             server.call_tool(
                 "ci_play",
@@ -175,6 +181,9 @@ def test_mcp_ci_run_and_ci_play_accept_dict_and_list_variables(tmp_path, monkeyp
                 },
             )
         )
+    )
+    assert bad_key_err["ok"] is False
+    assert "BAD=KEY" in bad_key_err["error"] and bad_key_err.get("hint")
 
 
 def test_mcp_aliases_schema_and_conflict_checks(tmp_path):
@@ -203,5 +212,178 @@ def test_mcp_aliases_schema_and_conflict_checks(tmp_path):
         ("issue_comment", {"issue": "WEB-1", "body_file": "a.txt", "file": "b.txt"}),
     )
     for tool_name, args in conflicts:
-        with pytest.raises(Exception):
-            _run(server.call_tool(tool_name, args))
+        err = mcp_server.call_result_dict(_run(server.call_tool(tool_name, args)))
+        assert err["ok"] is False
+        assert err.get("error") and err.get("hint")
+
+
+def test_mcp_returns_structured_json_errors_for_validation_and_runtime_failures(tmp_path, monkeypatch):
+    """Expected validation, API, SystemExit, ValueError, and RuntimeError failures return
+    structured JSON {"ok": false, "error": ..., "hint": ...} instead of an unhandled tool error.
+    """
+    from devflowctl import jira, taskclose
+    from devflowctl.errors import TransportError
+    from fixtures import RouteTransport
+
+    prof = _write_profile(tmp_path)
+    monkeypatch.setenv("JIRA_USER", "tester")
+    monkeypatch.setenv("JIRA_PASSWORD", "secret")
+    monkeypatch.setenv("CONFLUENCE_USER", "tester")
+    monkeypatch.setenv("CONFLUENCE_PASSWORD", "secret")
+    monkeypatch.setenv("GITLAB_TOKEN", "dummy-token")
+    server = mcp_server.create_server(default_profile=str(prof))
+
+    # 1. issue_create with a nonexistent version in fields=["versions=..."]
+    meta_reply = {
+        "projects": [
+            {
+                "id": "100",
+                "key": "APP",
+                "name": "Demo App",
+                "issuetypes": [
+                    {
+                        "id": "1",
+                        "name": "Bug",
+                        "fields": {
+                            "summary": {"name": "Summary", "required": True, "schema": {"type": "string"}},
+                            "versions": {
+                                "name": "Affects Versions",
+                                "required": False,
+                                "schema": {"type": "array", "items": "version"},
+                                "allowedValues": [
+                                    {"id": "1", "name": "1.0.7.1"},
+                                    {"id": "2", "name": "1.0.7.2"},
+                                ],
+                            },
+                        },
+                    }
+                ],
+            }
+        ]
+    }
+    transport = RouteTransport().add("GET", "/issue/createmeta", 200, meta_reply)
+    real_api = jira.api
+    monkeypatch.setattr(
+        jira,
+        "api",
+        lambda profile, base="", **kw: real_api(profile, base, transport=transport, **kw),
+    )
+    bad_version = mcp_server.call_result_dict(
+        _run(
+            server.call_tool(
+                "issue_create",
+                {
+                    "project": "APP",
+                    "summary": "Broken version",
+                    "type": "Bug",
+                    "fields": ["versions=1.0.7.3"],
+                },
+            )
+        )
+    )
+    assert bad_version["ok"] is False
+    assert "1.0.7.3" in bad_version["error"]
+    assert "1.0.7.2" in bad_version["error"]
+    assert bad_version.get("hint")
+
+    # 2. issue_comment_edit with expected_sha256 without expected_author
+    body_file = tmp_path / "comment.txt"
+    body_file.write_text("Updated text", encoding="utf-8")
+    missing_author = mcp_server.call_result_dict(
+        _run(
+            server.call_tool(
+                "issue_comment_edit",
+                {
+                    "issue": "APP-1",
+                    "comment_id": "42",
+                    "body_file": str(body_file),
+                    "expected_sha256": "a" * 64,
+                    "apply": True,
+                },
+            )
+        )
+    )
+    assert missing_author["ok"] is False
+    assert "--expected-author" in missing_author["error"]
+    assert missing_author.get("hint")
+
+    # 3. confluence_publish with invalid budget format ("Анализ=8000/8000")
+    md_file = tmp_path / "doc.md"
+    md_file.write_text("## Анализ\n\nТекст.\n", encoding="utf-8")
+    bad_budget = mcp_server.call_result_dict(
+        _run(
+            server.call_tool(
+                "confluence_publish",
+                {
+                    "from_md": str(md_file),
+                    "page": "200156",
+                    "budget": ["Текущее положение=1000", "Анализ=8000/8000"],
+                },
+            )
+        )
+    )
+    assert bad_budget["ok"] is False
+    assert "Анализ" in bad_budget["error"]
+    assert "8000/8000" in bad_budget["error"]
+    assert bad_budget.get("hint")
+
+    # 4. Schema type validation error (e.g. non-integer job) returns structured JSON too
+    bad_type = mcp_server.call_result_dict(
+        _run(server.call_tool("ci_trace", {"job": "not-an-int"}))
+    )
+    assert bad_type["ok"] is False
+    assert bad_type.get("error") and "Error executing tool" not in bad_type["error"]
+    assert bad_type.get("hint")
+
+    # 5. SystemExit, ValueError, RuntimeError, and TransportError raised by a handler
+    for exc_obj, expected_text in (
+        (SystemExit(2), "2"),
+        (SystemExit("aborted by exit"), "aborted by exit"),
+        (ValueError("bad value detail"), "bad value detail"),
+        (RuntimeError("runtime boom"), "runtime boom"),
+        (TransportError("connection timed out"), "connection timed out"),
+    ):
+        def _boom(*_a, _exc=exc_obj, **_kw):
+            raise _exc
+
+        monkeypatch.setattr(taskclose, "page_export", _boom)
+        res = mcp_server.call_result_dict(
+            _run(server.call_tool("confluence_get", {"page": "200156"}))
+        )
+        assert res["ok"] is False
+        assert expected_text in res["error"]
+        assert res.get("hint")
+
+
+def test_mcp_ci_packages_upload_dry_run_schema_and_execution(tmp_path, monkeypatch):
+    prof = _write_profile(tmp_path)
+    monkeypatch.setenv("GITLAB_TOKEN", "dummy-token")
+    server = mcp_server.create_server(default_profile=str(prof))
+    tools = {t.name: t for t in _run(server.list_tools())}
+    props = mcp_server.tool_input_schema(tools["ci_packages"])["properties"]
+    for key in ("upload", "package_name", "package_version", "file", "remote_name", "apply"):
+        assert key in props
+
+    artifact = tmp_path / "bundle.tar.gz"
+    artifact.write_bytes(b"payload-bytes")
+    plan = mcp_server.call_result_dict(
+        _run(
+            server.call_tool(
+                "ci_packages",
+                {
+                    "project": "acme/demo",
+                    "upload": True,
+                    "package_name": "demo-tools",
+                    "package_version": "1.2.3",
+                    "file": str(artifact),
+                    "remote_name": "bundle-v1.tar.gz",
+                },
+            )
+        )
+    )
+    assert plan["ok"] is True
+    assert plan["mode"] == "dry-run"
+    assert plan["action"] == "upload"
+    assert plan["status"] == "planned"
+    assert plan["remote-name"] == "bundle-v1.tar.gz"
+    assert plan["bytes"] == len(b"payload-bytes")

@@ -1675,6 +1675,10 @@ def ci_packages(
     download: str = "",
     out: str = "",
     delete_file=None,
+    upload: bool = False,
+    package_version: str = "",
+    file: str = "",
+    remote_name: str = "",
     apply: bool = False,
     package_type: str = "",
     package_name: str = "",
@@ -1691,7 +1695,7 @@ def ci_packages(
     client=None,
     log=None,
 ) -> dict:
-    """List project Package Registry packages, as well as package files, download, and delete."""
+    """List project Package Registry packages, as well as package files, download, upload, and delete."""
     from . import ciops
 
     package_name = _resolve_str_alias(
@@ -1703,6 +1707,10 @@ def ci_packages(
         download=download,
         out=out,
         delete_file=delete_file,
+        upload=upload,
+        package_version=package_version,
+        file=file,
+        remote_name=remote_name,
         apply=apply,
         package_type=package_type,
         package_name=package_name,

@@ -22,7 +22,7 @@ CI and repository commands work against **GitLab REST API v4** without requiring
 | `ci-play` | Trigger a `manual` job (`--job`) with optional `--var KEY=VALUE` variables (dry-run by default). |
 | `ci-vars` | List project CI/CD variable metadata (`key`, `protected`, `masked`, `environment-scope`) strictly without secret values. |
 | `ci-runners` | List project runners with `--status`, `--tag` and `--paused` filters. |
-| `ci-packages` | List packages in the project Package Registry, inspect package files (`--files`), download (`--download`) or delete (`--delete-file`). |
+| `ci-packages` | List packages in the project Package Registry, inspect package files (`--files`), download (`--download`), upload a file to the Generic Package Registry (`--upload`) or delete (`--delete-file`). |
 | `ci-registry` | List Container Registry repositories of a project or inspect image tags of `--repository-id`. |
 | `ci-triggers` | List configured pipeline triggers while redacting secret trigger tokens (`token-masked`). |
 | `repo-file` | Read a text or binary file from any branch, tag or commit (`--ref`, `--path`), reporting UTF-8 validity, BOM presence and line-ending style (`lf`, `crlf`, `mixed`). |

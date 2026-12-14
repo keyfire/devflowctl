@@ -1854,7 +1854,10 @@ def parse_budgets(specs=(), *, profile=None) -> tuple[dict[str, int], dict[str, 
             try:
                 limit = int(right.strip())
             except ValueError as exc:
-                raise ConfigError(f'бюджет раздела "{key}" должен быть целым числом, получено "{right.strip()}"') from exc
+                raise ConfigError(
+                    f'бюджет раздела "{key}" должен быть целым числом, получено "{right.strip()}" '
+                    '(формат: "Раздел=ЧИСЛО" или "Раздел:expand=ЧИСЛО")'
+                ) from exc
             if limit < 0:
                 raise ConfigError(f'бюджет раздела "{key}" не может быть отрицательным ({limit})')
             if key.lower().endswith(":expand"):

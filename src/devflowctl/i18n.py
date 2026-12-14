@@ -93,7 +93,7 @@ COMMAND_EN: dict[str, str] = {
     "ci-trace": "Read a GitLab CI job log: tail, head, error summary, regex search, section timings.",
     "ci-artifact": "Download a single file or the artifact archive from a GitLab CI job.",
     "ci-pipelines": "List GitLab pipelines of a project or MR with branch, status, source, and SHA filters.",
-    "ci-packages": "List packages in the GitLab project Package Registry.",
+    "ci-packages": "List, inspect, download, upload (generic), or delete files in the GitLab project Package Registry.",
     "ci-registry": "List GitLab Container Registry repositories and image tags.",
     "ci-triggers": "List GitLab pipeline triggers without exposing secret tokens.",
     "ci-run": "Start a new GitLab pipeline on --ref with optional --var KEY=VALUE variables (dry-run by default).",

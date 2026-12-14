@@ -581,11 +581,13 @@ CI_PIPELINES = Spec(
 
 
 CI_PACKAGES_HELP = (
-    "Package Registry проекта GitLab: без --package-id – список пакетов (только чтение); "
+    "Package Registry проекта GitLab: без --package-id и --upload – список пакетов (только чтение); "
     "с --package-id – список файлов пакета (--files), скачивание файла (--download <имя|id> "
     "--out <путь> с проверкой SHA-256 и защитой от path traversal) или удаление файла "
     "(--delete-file <file_id>, сухой прогон по умолчанию, реальное удаление с перечитыванием "
-    "verified – только с --apply)"
+    "verified – только с --apply); с --upload – загрузка файла в Generic Package Registry "
+    "(--package-name, --package-version, --file, опционально --remote-name; сухой прогон по "
+    "умолчанию, реальная загрузка с проверкой verified – только с --apply)"
 )
 
 
@@ -598,6 +600,10 @@ def ci_packages(
     download="",
     out="",
     delete_file=None,
+    upload=False,
+    package_version="",
+    file="",  # noqa: A002 - option name --file is user-visible
+    remote_name="",
     apply=False,
     package_type="",
     package_name="",
@@ -624,6 +630,10 @@ def ci_packages(
         download=download or "",
         out=out or "",
         delete_file=delete_file,
+        upload=bool(upload),
+        package_version=package_version or "",
+        file=file or "",
+        remote_name=remote_name or "",
         apply=bool(apply),
         package_type=package_type or "",
         package_name=resolved_name,
@@ -667,13 +677,33 @@ CI_PACKAGES = Spec(
             help="удалить файл пакета по file_id (требует --package-id; без --apply – сухой прогон)",
         ),
         Option(
+            "--upload",
+            type=bool,
+            help=(
+                "загрузить файл в Generic Package Registry "
+                "(требует --package-name, --package-version и --file; без --apply – сухой прогон)"
+            ),
+        ),
+        Option(
+            "--package-version",
+            help="версия пакета Generic Package Registry для --upload (например, 1.0.0)",
+        ),
+        Option(
+            "--file",
+            help="путь к локальному файлу для загрузки через --upload",
+        ),
+        Option(
+            "--remote-name",
+            help="имя файла в Generic Package Registry для --upload (по умолчанию имя локального файла)",
+        ),
+        Option(
             "--apply",
             type=bool,
-            help="выполнить удаление файла пакета (--delete-file; без ключа – сухой прогон)",
+            help="выполнить запись в Package Registry (--delete-file или --upload; без ключа – сухой прогон)",
         ),
         Option("--package-type", help="тип пакета (pypi, generic, npm, maven и т.д.)"),
-        Option("--package-name", help="фильтр по имени пакета (принимается и --name)"),
-        Option("--name", alias_of="package_name", help="синоним --package-name: фильтр по имени пакета"),
+        Option("--package-name", help="имя пакета (фильтр списка или целевой пакет для --upload; принимается и --name)"),
+        Option("--name", alias_of="package_name", help="синоним --package-name: имя пакета"),
         Option("--order-by", default="created_at", help="поле сортировки (created_at, name, version, type)"),
         Option("--sort", default="desc", choices=("desc", "asc"), help="направление сортировки"),
         Option(

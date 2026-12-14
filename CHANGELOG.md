@@ -7,6 +7,28 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-14 – 0.3.0
+
+### Added
+
+- **Generic Package Registry uploads in `ci-packages`.** Pass `--upload` with `--package-name`,
+  `--package-version`, `--file` and optional `--remote-name` from the CLI or `ci_packages` in MCP.
+  Without `--apply`, the command plans the upload and computes the file size and SHA-256 without
+  calling GitLab; with `--apply`, it uploads the file and re-reads the package registry to confirm
+  the stored entry.
+
+- **Allowed-value previews for reference fields in `issue-create`.** Dry-run plans now include the
+  last 10 allowed values from Jira `createmeta` for reference fields passed in `--fields` or marked
+  required. When Jira rejects issue creation with HTTP 400 on a reference field such as `versions`,
+  the error message and report include those allowed values too.
+
+### Fixed
+
+- **Structured JSON error responses across MCP tools.** Expected validation errors, API refusals,
+  `SystemExit`, `ValueError` and `RuntimeError` failures in `devflowctl mcp` now return
+  `{"ok": false, "error": ..., "hint": ...}` in the tool response body instead of failing with a
+  bare `Error executing tool` exception.
+
 ## 2026-12-13 – 0.2.0
 
 ### Added

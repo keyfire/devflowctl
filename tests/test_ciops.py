@@ -764,3 +764,155 @@ def test_review_regressions_limit_truncation_whitespace_secret_error_and_package
             commands.CI_PACKAGES.handler(runtime, package_id=304, files=True, limit=bad_limit)
         with pytest.raises(ConfigError, match="предел записей"):
             commands.CI_PACKAGES.handler(runtime, limit=bad_limit)
+
+
+def test_ci_packages_generic_upload_dry_run_apply_and_verification(tmp_path):
+    payload = b"generic-package-binary-payload-v1"
+    digest = hashlib.sha256(payload).hexdigest()
+    local_file = tmp_path / "tool-bundle.zip"
+    local_file.write_bytes(payload)
+
+    # 1. Dry-run makes zero network calls and reports target endpoint, size, and SHA-256.
+    no_calls = RouteTransport()
+    plan = gitlabread.ci_packages(
+        profile=CONTOUR,
+        project="acme/demo",
+        repo=str(tmp_path),
+        upload=True,
+        package_name="demo-pkg",
+        package_version="1.2.3",
+        file=str(local_file),
+        client=_client(no_calls),
+    )
+    assert plan["ok"] is True
+    assert plan["mode"] == "dry-run"
+    assert plan["action"] == "upload"
+    assert plan["status"] == "planned"
+    assert plan["needs"] == "--apply"
+    assert plan["remote-name"] == "tool-bundle.zip"
+    assert plan["bytes"] == len(payload)
+    assert plan["sha256"] == digest
+    assert plan["endpoint"] == "PUT /projects/acme%2Fdemo/packages/generic/demo-pkg/1.2.3/tool-bundle.zip"
+    assert no_calls.calls == []
+
+    # 2. Apply with explicit --remote-name uploads raw bytes and verifies via re-read.
+    upload_transport = (
+        RouteTransport()
+        .add(
+            "PUT",
+            "/projects/acme%2Fdemo/packages/generic/demo-pkg/1.2.3/custom-name.zip",
+            201,
+            {"message": "201 Created"},
+        )
+        .add(
+            "GET",
+            "/projects/acme%2Fdemo/packages/910/package_files",
+            200,
+            [
+                {
+                    "id": 4401,
+                    "file_name": "custom-name.zip",
+                    "size": len(payload),
+                    "file_sha256": digest,
+                    "created_at": "2026-12-14T10:00:00Z",
+                }
+            ],
+        )
+        .add(
+            "GET",
+            "/projects/acme%2Fdemo/packages",
+            200,
+            [{"id": 910, "name": "demo-pkg", "version": "1.2.3", "package_type": "generic"}],
+        )
+    )
+    applied = gitlabread.ci_packages(
+        profile=CONTOUR,
+        project="acme/demo",
+        repo=str(tmp_path),
+        upload=True,
+        package_name="demo-pkg",
+        package_version="1.2.3",
+        file=str(local_file),
+        remote_name="custom-name.zip",
+        apply=True,
+        client=_client(upload_transport),
+    )
+    assert applied["ok"] is True
+    assert applied["mode"] == "apply"
+    assert applied["action"] == "upload"
+    assert applied["status"] == "uploaded"
+    assert applied["verified"] is True
+    assert applied["package-id"] == 910
+    assert applied["file-id"] == 4401
+    assert applied["remote-name"] == "custom-name.zip"
+    put_call = next(c for c in upload_transport.calls if c["method"] == "PUT")
+    assert put_call["data"] == payload
+    assert put_call["headers"]["Content-Type"] == "application/octet-stream"
+
+    # 3. Verification failure (re-read returns mismatched SHA-256) returns ok=False, verified=False.
+    bad_verify_transport = (
+        RouteTransport()
+        .add(
+            "PUT",
+            "/projects/acme%2Fdemo/packages/generic/demo-pkg/1.2.3/tool-bundle.zip",
+            201,
+            {"message": "201 Created"},
+        )
+        .add(
+            "GET",
+            "/projects/acme%2Fdemo/packages/910/package_files",
+            200,
+            [{"id": 4402, "file_name": "tool-bundle.zip", "size": len(payload), "file_sha256": "0" * 64}],
+        )
+        .add(
+            "GET",
+            "/projects/acme%2Fdemo/packages",
+            200,
+            [{"id": 910, "name": "demo-pkg", "version": "1.2.3", "package_type": "generic"}],
+        )
+    )
+    failed = gitlabread.ci_packages(
+        profile=CONTOUR,
+        project="acme/demo",
+        repo=str(tmp_path),
+        upload=True,
+        package_name="demo-pkg",
+        package_version="1.2.3",
+        file=str(local_file),
+        apply=True,
+        client=_client(bad_verify_transport),
+    )
+    assert failed["ok"] is False and failed["verified"] is False
+
+
+def test_ci_packages_upload_validation_blocked_before_network(tmp_path):
+    no_calls = RouteTransport()
+    api_client = _client(no_calls)
+    existing = tmp_path / "ok.bin"
+    existing.write_bytes(b"123")
+
+    invalid_cases = (
+        {"package_version": "1.0.0"},  # without --upload
+        {"file": str(existing)},  # without --upload
+        {"remote_name": "ok.bin"},  # without --upload
+        {"upload": True, "package_version": "1.0.0", "file": str(existing)},  # missing package_name
+        {"upload": True, "package_name": "pkg", "file": str(existing)},  # missing package_version
+        {"upload": True, "package_name": "pkg", "package_version": "1.0.0"},  # missing file
+        {"upload": True, "package_name": "pkg", "package_version": "1.0.0", "file": str(tmp_path / "missing.bin")},
+        {"upload": True, "package_name": "../evil", "package_version": "1.0.0", "file": str(existing)},
+        {"upload": True, "package_name": "pkg", "package_version": "1.0/2", "file": str(existing)},
+        {"upload": True, "package_name": "pkg", "package_version": "1.0.0", "file": str(existing), "remote_name": "../a.bin"},
+        {"upload": True, "package_id": 10, "package_name": "pkg", "package_version": "1.0.0", "file": str(existing)},
+        {"upload": True, "package_type": "pypi", "package_name": "pkg", "package_version": "1.0.0", "file": str(existing)},
+        {"upload": True, "files": True, "package_name": "pkg", "package_version": "1.0.0", "file": str(existing)},
+    )
+    for kwargs in invalid_cases:
+        with pytest.raises(ConfigError):
+            gitlabread.ci_packages(
+                profile=CONTOUR,
+                project="acme/demo",
+                repo=str(tmp_path),
+                client=api_client,
+                **kwargs,
+            )
+    assert no_calls.calls == []

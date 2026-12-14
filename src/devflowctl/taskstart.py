@@ -58,17 +58,42 @@ def _screen_note(field: dict, project_key: str, where: str) -> str:
     )
 
 
-def _values_hint(meta: dict) -> str:
+# Maximum number of allowed values shown in issue-create dry-run and HTTP 400 hints.
+ALLOWED_PREVIEW_LIMIT = 10
+
+
+def _values_hint(meta: dict, *, limit: int = ALLOWED_PREVIEW_LIMIT) -> str:
     """Format allowed values hint for a field (`""` if unrestricted), showing only the tail since
     recent versions appear last in large lists.
     """
     allowed = jira.allowed_values(meta)
     if not allowed:
         return ""
-    shown = allowed[-8:]
+    shown = allowed[-limit:]
     if len(allowed) > len(shown):
         return f"допустимые (последние {len(shown)} из {len(allowed)}): " + ", ".join(shown)
     return "допустимые: " + ", ".join(shown)
+
+
+def _allowed_preview(screen: dict, field_ids, *, limit: int = ALLOWED_PREVIEW_LIMIT) -> dict:
+    """Compact allowedValues preview (last `limit` entries or all) for reference fields."""
+    preview: dict[str, dict] = {}
+    for field_id in field_ids:
+        if not field_id or field_id in preview or field_id in ("project", "issuetype"):
+            continue
+        meta = jira.screen_field(screen, field_id)
+        allowed = jira.allowed_values(meta)
+        if not allowed:
+            continue
+        shown = allowed[-limit:]
+        entry: dict = {
+            "name": meta.get("name") or field_id,
+            "allowed": shown,
+        }
+        if len(allowed) > len(shown):
+            entry["total"] = len(allowed)
+        preview[field_id] = entry
+    return preview
 
 
 def _normalize_allowed_input(meta: dict, value):
@@ -100,19 +125,44 @@ def _prepared(meta: dict, value, field: dict) -> object:
     return jira.field_value(meta, normalized)
 
 
-def _retry_hint(reply) -> str:
-    """Build a `--fields` hint from server error keys, since workflow validators can reject fields
-    marked `required: false` in `createmeta`.
+def _refusal_allowed(reply, screen: dict | None, *, limit: int = ALLOWED_PREVIEW_LIMIT) -> dict:
+    """Extract allowedValues previews for reference fields mentioned in a Jira HTTP 400 error."""
+    if reply.status != 400 or not screen:
+        return {}
+    data = reply.data if isinstance(reply.data, dict) else {}
+    keys = list(data.get("errors") or {})
+    if not keys:
+        return {}
+    resolved = [jira.screen_lookup(screen, key) or key for key in keys]
+    return _allowed_preview(screen, resolved, limit=limit)
+
+
+def _retry_hint(reply, screen: dict | None = None, *, limit: int = ALLOWED_PREVIEW_LIMIT) -> str:
+    """Build a `--fields` hint (with allowedValues for reference fields) from server error keys,
+    since workflow validators can reject fields marked `required: false` in `createmeta`.
     """
     data = reply.data if isinstance(reply.data, dict) else {}
     keys = list(data.get("errors") or {})
     if reply.status != 400 or not keys:
         return ""
-    return (
+    hint = (
         "; задайте названные поля ключом --fields \""
         + "&".join(f"{key}=значение" for key in keys[:3])
         + "\""
     )
+    preview = _refusal_allowed(reply, screen, limit=limit)
+    if preview:
+        parts = []
+        for field_id, info in preview.items():
+            shown = info["allowed"]
+            total = info.get("total")
+            if total:
+                values_text = f"допустимые (последние {len(shown)} из {total}): " + ", ".join(shown)
+            else:
+                values_text = "допустимые: " + ", ".join(shown)
+            parts.append(f"\"{info['name']}\" ({field_id}) – {values_text}")
+        hint += "; " + "; ".join(parts)
+    return hint
 
 
 def _field_on_server(client, spec: str) -> dict:
@@ -612,7 +662,7 @@ def _issue_create(
                 {
                     "id": key,
                     "name": jira.screen_field(screen, key).get("name"),
-                    "allowed": jira.allowed_values(jira.screen_field(screen, key))[-8:],
+                    "allowed": jira.allowed_values(jira.screen_field(screen, key))[-ALLOWED_PREVIEW_LIMIT:],
                     "source": sources[key],
                 }
                 for key in missing
@@ -629,7 +679,7 @@ def _issue_create(
         report["role-fields"] = checked
 
     if not apply:
-        return {
+        planned = {
             **report,
             "status": "planned",
             "message": (
@@ -648,10 +698,27 @@ def _issue_create(
             ),
             "needs": "--apply",
         }
+        allowed_preview = _allowed_preview(
+            screen,
+            [item["id"] for item in named]
+            + [item["id"] for item in checked.values()]
+            + list(required),
+        )
+        if allowed_preview:
+            planned["allowed-values"] = allowed_preview
+        return planned
 
     created, reply = jira.create_issue(client, fields)
     if not created:
-        return {**report, "ok": False, "error": jira.explain(reply, project) + _retry_hint(reply)}
+        refusal = {
+            **report,
+            "ok": False,
+            "error": jira.explain(reply, project) + _retry_hint(reply, screen=screen),
+        }
+        refusal_allowed = _refusal_allowed(reply, screen)
+        if refusal_allowed:
+            refusal["allowed-values"] = refusal_allowed
+        return refusal
     key = created.get("key")
     # Also store the issue key under "key" for automated `--out` consumers, alongside the
     # "issue" field.

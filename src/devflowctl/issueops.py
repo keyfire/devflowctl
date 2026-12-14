@@ -153,7 +153,17 @@ def issue_comment_edit(
     if out and editing:
         raise ConfigError("сохраните исходный текст через --out отдельным вызовом")
     if apply and (not editing or not expected_author or not expected_sha256):
-        raise ConfigError("для --apply задайте правку, --expected-author и --expected-sha256")
+        missing = []
+        if not editing:
+            missing.append("--body-file или --replace-attachment")
+        if not expected_author:
+            missing.append("--expected-author")
+        if not expected_sha256:
+            missing.append("--expected-sha256")
+        raise ConfigError(
+            "для --apply задайте правку, --expected-author и --expected-sha256 "
+            f"(не хватает: {', '.join(missing)})"
+        )
 
     root = jira.server_root(client)
     item, reply = jira.comment(client, key, number)

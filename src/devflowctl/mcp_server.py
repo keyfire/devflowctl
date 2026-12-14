@@ -35,11 +35,27 @@ try:
 except ImportError:  # pragma: no cover - mcp depends on anyio
     anyio = None
 
+try:
+    from mcp.types import CallToolResult as _CallToolResult
+    from mcp.types import TextContent as _TextContent
+except ImportError:  # pragma: no cover - optional types fallback
+    _CallToolResult = None
+    _TextContent = None
+
 from . import commands as declarations
 from . import i18n, plugins
-from .errors import ConfigError, DevflowError
+from .errors import ConfigError, DevflowError, TransportError
 
 FULL = "full"
+
+_CAUGHT_TOOL_ERRORS = (
+    DevflowError,
+    ValueError,
+    TypeError,
+    RuntimeError,
+    OSError,
+    SystemExit,
+)
 
 if isinstance(_McpToolError, type) and issubclass(_McpToolError, Exception):
     class _InvalidToolArgumentsError(DevflowError, _McpToolError):
@@ -137,6 +153,97 @@ def _normalize_mapping_arg(mapping: dict) -> list[str]:
     return pairs
 
 
+def _format_exception_message(error: BaseException, *, tool_name: str = "") -> str:
+    """Format an expected tool or validation error into a clean single message."""
+    if isinstance(error, SystemExit):
+        code = error.code
+        if isinstance(code, str) and code.strip():
+            return code.strip()
+        exit_code = 0 if code is None else code
+        if i18n.get_lang() == "en":
+            return f"command exited early (code {exit_code})"
+        return f"команда завершилась досрочно (код {exit_code})"
+    text = str(error).strip()
+    if tool_name:
+        prefix = f"Error executing tool {tool_name}:"
+        if text.startswith(prefix):
+            text = text[len(prefix):].strip()
+    return text or type(error).__name__
+
+
+def _error_hint(error: BaseException) -> str:
+    """Return a concise recovery hint matching the exception class."""
+    en = i18n.get_lang() == "en"
+    if isinstance(error, TransportError):
+        return (
+            "Check server URL, network connectivity, credentials, and profile settings."
+            if en
+            else "Проверьте адрес сервера, сеть, учетные данные и настройки профиля."
+        )
+    if isinstance(error, OSError):
+        return (
+            "Check the file path and access permissions."
+            if en
+            else "Проверьте путь к файлу и права доступа к нему."
+        )
+    if isinstance(error, (ConfigError, _InvalidToolArgumentsError, ValueError, TypeError)) or (
+        isinstance(_McpToolError, type) and isinstance(error, _McpToolError)
+    ):
+        return (
+            "Check the tool arguments and their format."
+            if en
+            else "Проверьте переданные аргументы инструмента и их формат."
+        )
+    return (
+        "Fix the cause reported in error and retry the call."
+        if en
+        else "Устраните причину из поля error и повторите вызов."
+    )
+
+
+def _error_payload(
+    error: BaseException,
+    *,
+    tool_name: str,
+    lines: list[str] | None = None,
+    profile_warnings: list[str] | None = None,
+) -> dict:
+    """Build a structured MCP error report instead of raising an unhandled tool exception."""
+    payload: dict = {
+        "ok": False,
+        "error": _format_exception_message(error, tool_name=tool_name),
+        "hint": _error_hint(error),
+    }
+    if profile_warnings:
+        payload["profile-warnings"] = list(profile_warnings)
+    if lines:
+        payload["log"] = list(lines)
+    return payload
+
+
+def _convert_error_result(tool, payload: dict, *, convert_result: bool):
+    """Wrap a structured error payload in CallToolResult when the caller expects converted output."""
+    if not convert_result:
+        return payload
+    fn_meta = getattr(tool, "fn_metadata", None)
+    converter = getattr(fn_meta, "convert_result", None)
+    if callable(converter):
+        return converter(payload)
+    if _CallToolResult is not None and _TextContent is not None:
+        return _CallToolResult(
+            content=[_TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
+        )
+    return payload
+
+
+def _wants_converted(args: tuple, kwargs: dict) -> bool:
+    if "convert_result" in kwargs:
+        return bool(kwargs["convert_result"])
+    if len(args) >= 2 and isinstance(args[1], bool):
+        return args[1]
+    return False
+
+
 def _build_spec_tool(spec, *, default_profile: str = "", default_timeout: float | None = None):
     """Build a typed callable from a command Spec so MCP derives an exact JSON schema."""
     aliased = {opt.alias_of for opt in spec.arguments if opt.alias_of}
@@ -175,41 +282,52 @@ def _build_spec_tool(spec, *, default_profile: str = "", default_timeout: float 
             inspect.Parameter(FULL, inspect.Parameter.KEYWORD_ONLY, annotation=bool, default=False)
         )
 
+    tool_name = spec.name.replace("-", "_")
+
     def tool(**values):
-        extra = (FULL,) if spec.compact else ()
-        declarations.check_values(spec, values, extra=extra)
-        for field_name in mapping_fields:
-            if isinstance(values.get(field_name), dict):
-                values[field_name] = _normalize_mapping_arg(values[field_name])
-        full = bool(values.pop(FULL, False)) if spec.compact else True
-        if default_profile and "profile" in seen_names and not values.get("profile"):
-            values["profile"] = default_profile
         lines: list[str] = []
         runtime = declarations.Runtime(
             surface=plugins.SURFACE_MCP,
-            log=lines.append if full else None,
-            events=None if full else lines.append,
+            log=None,
+            events=None,
             timeout=default_timeout,
         )
-        report = declarations.invoke(spec, runtime, values)
-        if not isinstance(report, dict):
-            return report
-        if not full and spec.compact:
-            answer = spec.compact(report, spec.name)
-            if (
-                values.get("custom_fields")
-                and "custom-fields" in report
-                and isinstance(answer, dict)
-            ):
-                answer = dict(answer)
-                answer["custom-fields"] = report["custom-fields"]
-                answer.pop("custom-fields-count", None)
-            if isinstance(answer, dict):
-                return {**answer, "log": lines} if lines else answer
-            return answer
-        return {**report, "log": lines} if lines else report
+        try:
+            extra = (FULL,) if spec.compact else ()
+            declarations.check_values(spec, values, extra=extra)
+            for field_name in mapping_fields:
+                if isinstance(values.get(field_name), dict):
+                    values[field_name] = _normalize_mapping_arg(values[field_name])
+            full = bool(values.pop(FULL, False)) if spec.compact else True
+            if default_profile and "profile" in seen_names and not values.get("profile"):
+                values["profile"] = default_profile
+            runtime.log = lines.append if full else None
+            runtime.events = None if full else lines.append
+            report = declarations.invoke(spec, runtime, values)
+            if not isinstance(report, dict):
+                return report
+            if not full and spec.compact:
+                answer = spec.compact(report, spec.name)
+                if (
+                    values.get("custom_fields")
+                    and "custom-fields" in report
+                    and isinstance(answer, dict)
+                ):
+                    answer = dict(answer)
+                    answer["custom-fields"] = report["custom-fields"]
+                    answer.pop("custom-fields-count", None)
+                if isinstance(answer, dict):
+                    return {**answer, "log": lines} if lines else answer
+                return answer
+            return {**report, "log": lines} if lines else report
+        except _CAUGHT_TOOL_ERRORS as error:
+            return _error_payload(
+                error,
+                tool_name=tool_name,
+                lines=lines,
+                profile_warnings=runtime.profile_warnings,
+            )
 
-    tool_name = spec.name.replace("-", "_")
     tool.__name__ = tool_name
     tool.__doc__ = _tool_description(spec)
     tool.__signature__ = inspect.Signature(parameters)
@@ -417,13 +535,23 @@ def _install_strict_arguments(server) -> None:
     if not callable(original):
         return
 
+    caught = _CAUGHT_TOOL_ERRORS
+    if isinstance(_McpToolError, type) and issubclass(_McpToolError, BaseException):
+        caught = (*caught, _McpToolError)
+
     async def strict_call_tool(name: str, arguments=None, *args, **kwargs):
-        if isinstance(arguments, dict) and arguments:
-            tool = _lookup_tool(manager, name)
-            if tool is not None:
+        tool = _lookup_tool(manager, name)
+        convert_result = _wants_converted(args, kwargs)
+        try:
+            if isinstance(arguments, dict) and arguments and tool is not None:
                 _validate_tool_arguments(name, arguments, _tool_allowed_parameters(tool))
                 arguments = _coerce_tool_arguments(tool, arguments)
-        return await original(name, arguments, *args, **kwargs)
+            return await original(name, arguments, *args, **kwargs)
+        except caught as error:
+            if tool is None:
+                raise
+            payload = _error_payload(error, tool_name=name)
+            return _convert_error_result(tool, payload, convert_result=convert_result)
 
     manager.call_tool = strict_call_tool
 

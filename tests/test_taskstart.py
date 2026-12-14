@@ -3309,3 +3309,107 @@ def test_issue_get_attachment_save_oserror_records_failure_and_keeps_going(tmp_p
     assert len(report["attachments-failed"]) == 1
     assert report["attachments-failed"][0]["filename"] == "broken.bin"
     assert "access denied" in report["attachments-failed"][0]["error"]
+
+
+def test_issue_create_dry_run_and_http_400_include_allowed_values_preview():
+    """Reference fields passed in --fields, required in createmeta, or rejected by Jira HTTP 400
+    surface a concise allowedValues preview (last 10 entries when the list is long).
+    """
+    from devflowctl import brief
+
+    many_versions = [
+        {"id": str(1000 + i), "name": f"1.0.{i}"}
+        for i in range(1, 16)
+    ]
+    meta_many = {
+        "projects": [
+            {
+                "id": "10105",
+                "key": "APP",
+                "name": "Сервис Управления",
+                "issuetypes": [
+                    {
+                        "id": "1",
+                        "name": "Ошибка",
+                        "fields": {
+                            **BUG_FIELDS,
+                            VERSIONS_FIELD: {
+                                **VERSIONS_META,
+                                "required": False,
+                                "allowedValues": many_versions,
+                            },
+                        },
+                    }
+                ],
+            }
+        ]
+    }
+
+    # 1. Dry-run when a reference field is passed in --fields includes last 10 allowed values.
+    planned = taskstart.issue_create(
+        "Тема",
+        profile=FULL_CONTOUR,
+        project="APP",
+        type_name="Ошибка",
+        field_pairs="versions=1.0.15",
+        client=jira_api(jira_routes(meta_many)),
+    )
+    assert planned["ok"] is True and planned["status"] == "planned"
+    preview = planned["allowed-values"][VERSIONS_FIELD]
+    assert preview["name"] == "Затронуты версии"
+    assert preview["allowed"] == [f"1.0.{i}" for i in range(6, 16)]
+    assert preview["total"] == 15
+    compact = brief.create_answer(planned, "issue-create")
+    assert compact["allowed-values"] == planned["allowed-values"]
+
+    # 2. HTTP 400 on apply for a validator-required reference field includes allowedValues in error and payload.
+    denial = {"errorMessages": [], "errors": {VERSIONS_FIELD: "Необходимо указать версию"}}
+    transport = jira_routes(meta_many).add("POST", "/rest/api/2/issue", 400, denial)
+    refused = taskstart.issue_create(
+        "Тема",
+        profile=FULL_CONTOUR,
+        project="APP",
+        type_name="Ошибка",
+        apply=True,
+        client=jira_api(transport),
+    )
+    assert refused["ok"] is False
+    assert "Необходимо указать версию" in refused["error"]
+    assert '--fields "versions=значение"' in refused["error"]
+    assert "1.0.15" in refused["error"] and "последние 10 из 15" in refused["error"]
+    assert refused["allowed-values"][VERSIONS_FIELD]["allowed"] == [f"1.0.{i}" for i in range(6, 16)]
+    assert refused["allowed-values"][VERSIONS_FIELD]["total"] == 15
+
+    # 3. Dry-run when a reference field is marked required in createmeta (and filled) lists all values if <= 10.
+    strict = {
+        "projects": [
+            {
+                "id": "10105",
+                "key": "APP",
+                "name": "Сервис Управления",
+                "issuetypes": [
+                    {
+                        "id": "1",
+                        "name": "Ошибка",
+                        "fields": {
+                            **BUG_FIELDS,
+                            VERSIONS_FIELD: {**VERSIONS_META, "required": True},
+                        },
+                    }
+                ],
+            }
+        ]
+    }
+    strict_plan = taskstart.issue_create(
+        "Тема",
+        profile=FULL_CONTOUR,
+        project="APP",
+        type_name="Ошибка",
+        field_pairs="versions=1.1.57",
+        client=jira_api(jira_routes(strict)),
+    )
+    assert strict_plan["ok"] is True
+    assert strict_plan["allowed-values"][VERSIONS_FIELD] == {
+        "name": "Затронуты версии",
+        "allowed": ["1.1.55", "1.1.56", "1.1.57"],
+    }

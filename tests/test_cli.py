@@ -1563,3 +1563,87 @@ def test_command_aliases_forward_values_and_allow_identical_pairs(monkeypatch):
     commands.invoke(commands.ISSUE_COMMENT, commands.Runtime(), {"issue": "WEB-10", "file": "note.txt"})
     assert seen["issue_comment"][0][0] == "WEB-10"
     assert seen["issue_comment"][1]["body_file"] == "note.txt"
+
+
+def test_ci_artifact_cli_returns_zero_on_ok_true_even_for_failed_job(tmp_path, monkeypatch, capsys):
+    """Downloading an artifact from a failed job exits with code 0 when ok is True, and 1 on ok=False."""
+    from devflowctl import gitlabread
+
+    out_file = tmp_path / "messages.json"
+
+    def fake_ok(**kwargs):
+        out_file.write_text('{"messages": []}', encoding="utf-8")
+        return {
+            "ok": True,
+            "project": "acme/demo",
+            "job": {"id": 1745703, "name": "test-run", "status": "failed"},
+            "path": "results/messages.json",
+            "bytes": 16,
+            "out": str(out_file),
+        }
+
+    monkeypatch.setattr(gitlabread, "ci_artifact", fake_ok)
+    code_ok = cli.main([
+        "ci-artifact", "--project", "acme/demo", "--job", "1745703",
+        "--path", "results/messages.json", "--out", str(out_file), "--quiet",
+    ])
+    assert code_ok == 0
+    payload_ok = json.loads(capsys.readouterr().out)
+    assert payload_ok["ok"] is True and payload_ok["job"]["status"] == "failed"
+
+    monkeypatch.setattr(
+        gitlabread,
+        "ci_artifact",
+        lambda **kwargs: {"ok": False, "status": 404, "error": "artifact not found"},
+    )
+    code_err = cli.main([
+        "ci-artifact", "--project", "acme/demo", "--job", "1745703",
+        "--path", "results/missing.json", "--out", str(out_file), "--quiet",
+    ])
+    assert code_err == 1
+    payload_err = json.loads(capsys.readouterr().out)
+    assert payload_err["ok"] is False
+
+
+def test_ci_packages_upload_cli_flags_parse_and_forward(monkeypatch):
+    """CLI parses --upload, --package-name/--name, --package-version, --file, --remote-name, and --apply."""
+    from devflowctl import gitlabread
+
+    parser = cli.build_parser()
+    parsed = parser.parse_args([
+        "ci-packages",
+        "--project", "acme/demo",
+        "--upload",
+        "--package-name", "demo-tools",
+        "--package-version", "2.0.0",
+        "--file", "dist/app.bin",
+        "--remote-name", "app-v2.bin",
+        "--apply",
+    ])
+    assert parsed.upload is True
+    assert parsed.package_name == "demo-tools"
+    assert parsed.package_version == "2.0.0"
+    assert parsed.file == "dist/app.bin"
+    assert parsed.remote_name == "app-v2.bin"
+    assert parsed.apply is True
+
+    seen = {}
+    monkeypatch.setattr(gitlabread, "ci_packages", lambda **kw: (seen.update(kw) or {"ok": True}))
+    commands.invoke(
+        commands.CI_PACKAGES,
+        commands.Runtime(),
+        {
+            "upload": True,
+            "name": "demo-tools",
+            "package_version": "2.0.0",
+            "file": "dist/app.bin",
+            "remote_name": "app-v2.bin",
+            "apply": True,
+        },
+    )
+    assert seen["upload"] is True
+    assert seen["package_name"] == "demo-tools"
+    assert seen["package_version"] == "2.0.0"
+    assert seen["file"] == "dist/app.bin"
+    assert seen["remote_name"] == "app-v2.bin"
+    assert seen["apply"] is True
