@@ -227,9 +227,9 @@ def test_mcp_returns_structured_json_errors_for_validation_and_runtime_failures(
 
     prof = _write_profile(tmp_path)
     monkeypatch.setenv("JIRA_USER", "tester")
-    monkeypatch.setenv("JIRA_PASSWORD", "secret")
+    monkeypatch.setenv("JIRA_PWD", "secret")
     monkeypatch.setenv("CONFLUENCE_USER", "tester")
-    monkeypatch.setenv("CONFLUENCE_PASSWORD", "secret")
+    monkeypatch.setenv("CONFLUENCE_PWD", "secret")
     monkeypatch.setenv("GITLAB_TOKEN", "dummy-token")
     server = mcp_server.create_server(default_profile=str(prof))
 
