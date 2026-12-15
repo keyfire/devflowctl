@@ -266,9 +266,9 @@ def _build_spec_tool(spec, *, default_profile: str = "", default_timeout: float 
             default = inspect.Parameter.empty
         else:
             val = opt.value_default
-            if val is None and opt.type is str and not opt.multiple:
-                val = ""
             default = val
+            if default is None and not opt.multiple:
+                ann = ann | None
         parameters.append(
             inspect.Parameter(
                 dest,

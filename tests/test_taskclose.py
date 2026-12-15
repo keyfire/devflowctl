@@ -8417,3 +8417,146 @@ def test_mr_create_keeps_local_safety_checks_when_repo_is_git(work):
     mr_dirty = next(s for s in report["steps"] if s["step"] == "mr")
     assert mr_dirty["status"] == "failed"
     assert "рабочее дерево не чисто" in mr_dirty["message"]
+
+
+def test_mr_create_auto_cloneless_from_foreign_git_cwd_and_explicit_repo_hint(tmp_path, monkeypatch):
+    """When cwd is a git checkout of another project and --repo is not passed explicitly,
+    mr-create with explicit project/source/target automatically switches to cloneless mode.
+    When --repo is passed explicitly and points to a mismatched project without the branch,
+    the refusal explains the project mismatch.
+    """
+    foreign = tmp_path / "foreign-repo"
+    git(tmp_path, "init", "-q", "-b", "main", str(foreign))
+    git(foreign, "remote", "add", "origin", "https://git.example.com/acme/other-project.git")
+    (foreign / "readme.txt").write_text("other\n", encoding="utf-8")
+    git(foreign, "add", "readme.txt")
+    git(foreign, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "init")
+
+    remote_sha = "c" * 40
+    created_mr = {
+        **MR_OPEN,
+        "iid": 702,
+        "source_branch": "feat/remote-only",
+        "target_branch": "main",
+        "title": "Remote MR",
+        "sha": remote_sha,
+        "web_url": "https://git.example.com/acme/web-portal/-/merge_requests/702",
+    }
+
+    monkeypatch.chdir(foreign)
+
+    # 1. Default repo (not explicit) in a foreign git repo -> automatic cloneless dry-run & apply.
+    logs = []
+    gl_dry = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Fremote-only", 200, {"name": "feat/remote-only", "commit": {"id": remote_sha}})
+        .add("GET", "/merge_requests?", 200, [])
+    )
+    planned = taskclose.mr_create(
+        "feat/remote-only",
+        profile=CONTOUR,
+        project="acme/web-portal",
+        target="main",
+        title="Remote MR",
+        step="mr",
+        gitlab_client=gitlab_api(gl_dry),
+        log=logs.append,
+    )
+    assert planned["ok"] is True, planned
+    mr_step = next(s for s in planned["steps"] if s["step"] == "mr")
+    assert mr_step["status"] == "planned"
+    assert mr_step["branch"]["cloneless"] is True
+    assert "acme/other-project" in mr_step["branch"]["cloneless-reason"]
+    assert any("режим без локального клона" in line and "acme/other-project" in line for line in logs)
+
+    gl_apply = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Fremote-only", 200, {"name": "feat/remote-only", "commit": {"id": remote_sha}})
+        .add("GET", "/merge_requests?", 200, [])
+        .add("POST", "/merge_requests", 201, created_mr)
+        .add("GET", "/merge_requests/702", 200, created_mr)
+    )
+    applied = taskclose.mr_create(
+        "feat/remote-only",
+        profile=CONTOUR,
+        project="acme/web-portal",
+        target="main",
+        title="Remote MR",
+        step="mr",
+        apply=True,
+        gitlab_client=gitlab_api(gl_apply),
+    )
+    assert applied["ok"] is True, applied
+    mr_applied = next(s for s in applied["steps"] if s["step"] == "mr")
+    assert mr_applied["status"] == "ok"
+    assert mr_applied["branch"]["cloneless"] is True
+    assert mr_applied["merge-request"]["iid"] == 702
+
+    # 2. Foreign host origin (e.g. github.com) triggers auto-cloneless even for numeric --project.
+    gh_repo = tmp_path / "github-repo"
+    git(tmp_path, "init", "-q", "-b", "main", str(gh_repo))
+    git(gh_repo, "remote", "add", "origin", "https://github.com/example/tooling.git")
+    monkeypatch.chdir(gh_repo)
+    gl_num = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Fremote-only", 200, {"name": "feat/remote-only", "commit": {"id": remote_sha}})
+        .add("GET", "/merge_requests?", 200, [])
+    )
+    planned_num = taskclose.mr_create(
+        "feat/remote-only",
+        profile=CONTOUR,
+        project="4242",
+        target="main",
+        title="Remote MR",
+        step="mr",
+        gitlab_client=gitlab_api(gl_num),
+    )
+    assert planned_num["ok"] is True, planned_num
+    mr_num = next(s for s in planned_num["steps"] if s["step"] == "mr")
+    assert mr_num["branch"]["cloneless"] is True
+    assert "github.com" in mr_num["branch"]["cloneless-reason"]
+
+    # 3. Explicit --repo pointing to a foreign git checkout without the branch stays local and
+    #    reports a clear project-mismatch hint.
+    gl_explicit = RouteTransport().add("GET", "/merge_requests?", 200, [])
+    blocked = taskclose.mr_create(
+        "feat/remote-only",
+        profile=CONTOUR,
+        repo=str(foreign),
+        project="acme/web-portal",
+        target="main",
+        title="Remote MR",
+        step="mr",
+        gitlab_client=gitlab_api(gl_explicit),
+    )
+    assert blocked["ok"] is False
+    mr_blocked = next(s for s in blocked["steps"] if s["step"] == "mr")
+    assert mr_blocked["status"] == "blocked"
+    assert "acme/other-project" in mr_blocked["message"]
+    assert "acme/web-portal" in mr_blocked["message"]
+    assert "--repo" in mr_blocked["message"]
+
+    # 4. Default repo matching --project stays in local mode and keeps dirty-tree checks.
+    matching = tmp_path / "matching-repo"
+    git(tmp_path, "init", "-q", "-b", "feat/local-dirty", str(matching))
+    git(matching, "remote", "add", "origin", "https://git.example.com/acme/web-portal.git")
+    (matching / "a.txt").write_text("base\n", encoding="utf-8")
+    git(matching, "add", "a.txt")
+    git(matching, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "init")
+    (matching / "dirty.txt").write_text("wip\n", encoding="utf-8")
+    monkeypatch.chdir(matching)
+    gl_match = RouteTransport().add("GET", "/merge_requests?", 200, [])
+    dirty = taskclose.mr_create(
+        "feat/local-dirty",
+        profile=CONTOUR,
+        project="acme/web-portal",
+        target="main",
+        title="Local MR",
+        step="mr",
+        apply=True,
+        gitlab_client=gitlab_api(gl_match),
+    )
+    assert dirty["ok"] is False
+    mr_dirty_match = next(s for s in dirty["steps"] if s["step"] == "mr")
+    assert mr_dirty_match["status"] == "failed"
+    assert "рабочее дерево не чисто" in mr_dirty_match["message"]

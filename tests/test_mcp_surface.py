@@ -387,3 +387,160 @@ def test_mcp_ci_packages_upload_dry_run_schema_and_execution(tmp_path, monkeypat
     assert plan["status"] == "planned"
     assert plan["remote-name"] == "bundle-v1.tar.gz"
     assert plan["bytes"] == len(b"payload-bytes")
+
+
+def test_mcp_mr_update_without_title_and_with_blank_title(tmp_path, monkeypatch):
+    """MCP mr_update omits title as None so ready/reviewer/description updates work without title,
+    while explicit empty/whitespace title is still refused.
+    """
+    import json
+
+    from devflowctl import gitlab
+    from fixtures import MR_OPEN, RouteTransport
+
+    prof = _write_profile(tmp_path)
+    monkeypatch.setenv("GITLAB_TOKEN", "dummy-token")
+    server = mcp_server.create_server(default_profile=str(prof))
+
+    base_title = MR_OPEN["title"]
+    draft_mr = {**MR_OPEN, "iid": 5244, "title": f"Draft: {base_title}", "draft": True}
+    reviewer = {"id": 88, "username": "galr", "name": "Reviewer"}
+    after_mr = {**MR_OPEN, "iid": 5244, "title": base_title, "draft": False, "reviewers": [reviewer]}
+    transport = (
+        RouteTransport()
+        .add("GET", "/users?username=galr", 200, [reviewer])
+        .add("PUT", "/merge_requests/5244", 200, after_mr)
+        .sequence("GET", "/merge_requests/5244", [(200, draft_mr), (200, after_mr)])
+    )
+    real_api = gitlab.api
+    monkeypatch.setattr(
+        gitlab,
+        "api",
+        lambda profile, base="", **kw: real_api(profile, base, transport=transport, **kw),
+    )
+
+    updated = mcp_server.call_result_dict(
+        _run(
+            server.call_tool(
+                "mr_update",
+                {
+                    "mr": "5244",
+                    "project": "acme/web",
+                    "ready": True,
+                    "reviewer": "galr",
+                    "apply": True,
+                },
+            )
+        )
+    )
+    assert updated["ok"] is True, updated
+    assert updated["status"] == "updated"
+    assert updated["draft-change"] == {"from": True, "to": False}
+    assert updated["reviewer-change"] == {"from": [], "to": ["galr"]}
+    puts = [call for call in transport.calls if call["method"] == "PUT"]
+    assert len(puts) == 1
+    assert json.loads(puts[0]["data"]) == {"title": base_title, "reviewer_ids": [88]}
+
+    for blank in ("", "   "):
+        err = mcp_server.call_result_dict(
+            _run(
+                server.call_tool(
+                    "mr_update",
+                    {
+                        "mr": "5244",
+                        "project": "acme/web",
+                        "ready": True,
+                        "title": blank,
+                    },
+                )
+            )
+        )
+        assert err["ok"] is False
+        assert "новый заголовок MR пуст (--title)" in err["error"]
+        assert err.get("hint")
+
+
+def test_mcp_mr_create_auto_cloneless_from_foreign_git_cwd_vs_explicit_repo(tmp_path, monkeypatch):
+    """MCP mr_create without repo auto-switches to cloneless in a foreign git cwd, while explicit
+    repo='.' reports a project-mismatch hint.
+    """
+    import subprocess
+
+    from devflowctl import gitlab
+    from fixtures import RouteTransport
+
+    prof = _write_profile(tmp_path)
+    monkeypatch.setenv("GITLAB_TOKEN", "dummy-token")
+    server = mcp_server.create_server(default_profile=str(prof))
+
+    foreign = tmp_path / "foreign-mcp-repo"
+    subprocess.run(
+        ["git", "init", "-q", "-b", "main", str(foreign)],
+        check=True,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        ["git", "-C", str(foreign), "remote", "add", "origin", "https://git.example.com/acme/other.git"],
+        check=True,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+    )
+    monkeypatch.chdir(foreign)
+
+    remote_sha = "e" * 40
+    transport = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Fremote", 200, {"name": "feat/remote", "commit": {"id": remote_sha}})
+        .add("GET", "/merge_requests?", 200, [])
+    )
+    real_api = gitlab.api
+    monkeypatch.setattr(
+        gitlab,
+        "api",
+        lambda profile, base="", **kw: real_api(profile, base, transport=transport, **kw),
+    )
+
+    planned = mcp_server.call_result_dict(
+        _run(
+            server.call_tool(
+                "mr_create",
+                {
+                    "project": "acme/web-portal",
+                    "source": "feat/remote",
+                    "target": "main",
+                    "title": "Remote MR",
+                    "step": "mr",
+                    "full": True,
+                },
+            )
+        )
+    )
+    assert planned["ok"] is True, planned
+    mr_step = next(s for s in planned["steps"] if s["step"] == "mr")
+    assert mr_step["status"] == "planned"
+    assert mr_step["branch"]["cloneless"] is True
+    assert "acme/other" in mr_step["branch"]["cloneless-reason"]
+    assert any("режим без локального клона" in line for line in planned.get("log", []))
+
+    blocked = mcp_server.call_result_dict(
+        _run(
+            server.call_tool(
+                "mr_create",
+                {
+                    "repo": ".",
+                    "project": "acme/web-portal",
+                    "source": "feat/remote",
+                    "target": "main",
+                    "title": "Remote MR",
+                    "step": "mr",
+                    "full": True,
+                },
+            )
+        )
+    )
+    assert blocked["ok"] is False
+    mr_blocked = next(s for s in blocked["steps"] if s["step"] == "mr")
+    assert mr_blocked["status"] == "blocked"
+    assert "acme/other" in mr_blocked["message"]
+    assert "acme/web-portal" in mr_blocked["message"]

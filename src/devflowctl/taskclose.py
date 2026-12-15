@@ -32,6 +32,7 @@ import statistics
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .errors import (
     ConfigError,
@@ -610,6 +611,7 @@ class Closing:
         *,
         profile,
         repo: str = ".",
+        repo_explicit: bool | None = None,
         project=0,
         target: str = "",
         apply: bool = False,
@@ -661,17 +663,33 @@ class Closing:
         # Settings for this issue: profile defaults overridden by its project section.
         self.settings = profile.settings(self.issue_key)
         self.repo = repo or "."
-        self.allow_cloneless = bool(allow_cloneless)
-        self.cloneless = bool(
-            self.allow_cloneless and not vcs.is_repo(self.repo) and Path(self.repo).is_dir()
+        self.repo_explicit = (
+            bool(str(repo or "").strip() not in ("", "."))
+            if repo_explicit is None
+            else bool(repo_explicit)
         )
+        self.allow_cloneless = bool(allow_cloneless)
+        self.project = str(project or self.settings.gitlab_project or "")
+        self.project_source = "аргумент --project" if project else "профиль контура"
+        self._repo_mismatch_checked = False
+        self._repo_mismatch_value = ""
+        self.cloneless = False
+        self.cloneless_reason = ""
+        if self.allow_cloneless:
+            if not vcs.is_repo(self.repo) and Path(self.repo).is_dir():
+                self.cloneless = True
+            elif not self.repo_explicit:
+                mismatch = self._repo_project_mismatch()
+                if mismatch:
+                    self.cloneless = True
+                    self.cloneless_reason = (
+                        f"{mismatch} – включён режим без локального клона"
+                    )
         self.branch, self.branch_source = self._resolve_branch(branch)
         # For `mr-create`, the source branch comes from `--source` or the working directory; the
         # caller knows its origin directly without parsing another command's `--branch` flag.
         if branch_source:
             self.branch_source = branch_source
-        self.project = str(project or self.settings.gitlab_project or "")
-        self.project_source = "аргумент --project" if project else "профиль контура"
         # Target branch: `--target` flag, then profile project section, then GitLab project
         # default branch (`settle_target`), falling back to profile default until resolved.
         given_target = (target or "").strip()
@@ -757,6 +775,8 @@ class Closing:
         self.gitlab = gitlab_client
         self.jira = jira_client
         self._log = log or (lambda message: None)
+        if self.cloneless_reason:
+            self.event(f"режим без локального клона: {self._repo_mismatch_value}")
         self.sleep = sleep
         # Wait clock paired with the sleep function so mocked-sleep tests measure simulated time
         # rather than wall time. Callers read it via `clock()`, which subtracts machine sleep.
@@ -809,6 +829,15 @@ class Closing:
         # Jira workflow walk (`workflow.Walk`) tracking completed transitions so an interrupted
         # run reports intermediate progress during long subtask waits.
         self._walk = None
+
+    def _repo_project_mismatch(self) -> str:
+        """Lazily check whether `self.repo`'s origin points to a different GitLab host/project."""
+        if not self._repo_mismatch_checked:
+            self._repo_mismatch_checked = True
+            self._repo_mismatch_value = _repo_project_mismatch(
+                self.repo, self.project, self.profile
+            )
+        return self._repo_mismatch_value
 
     def _resolve_branch(self, given: str | None) -> tuple[str, str]:
         """Issue branch name and its source.
@@ -996,6 +1025,7 @@ class Closing:
             self.branch_state = {
                 "repo": self.repo,
                 "cloneless": True,
+                **({"cloneless-reason": self.cloneless_reason} if self.cloneless_reason else {}),
                 "local-sha": "",
                 "remote-sha": remote_sha,
                 "pushed": bool(remote_sha),
@@ -1189,6 +1219,11 @@ class Closing:
             "step": "mr",
             "branch": {
                 **({"cloneless": True} if state.get("cloneless") else {}),
+                **(
+                    {"cloneless-reason": state["cloneless-reason"]}
+                    if state.get("cloneless-reason")
+                    else {}
+                ),
                 "local-sha": state["local-sha"],
                 "remote-sha": state["remote-sha"],
                 "pushed": state["pushed"],
@@ -1225,6 +1260,12 @@ class Closing:
                 absence = f"ветка {self.branch} не найдена в удалённом GitLab проекта {self.project}"
             else:
                 absence = vcs.branch_absence_reason(state)
+                mismatch = self._repo_project_mismatch()
+                if mismatch:
+                    absence += (
+                        f"; {mismatch} – укажите каталог проекта {self.project} "
+                        "в --repo либо не передавайте --repo при явных --project, --source и --target"
+                    )
             return {
                 **result,
                 "status": "blocked",
@@ -1407,6 +1448,7 @@ class Closing:
                 }
             result["branch"] = {
                 "cloneless": True,
+                **({"cloneless-reason": self.cloneless_reason} if self.cloneless_reason else {}),
                 "local-sha": "",
                 "remote-sha": state["remote-sha"],
                 "pushed": True,
@@ -2009,7 +2051,7 @@ class Closing:
         repo), deferring to GitLab. Since this read-only step does not push, any
         divergence stops with a hint to run the mr step.
         """
-        if not vcs.is_repo(self.repo):
+        if self.cloneless or not vcs.is_repo(self.repo):
             return None
         state = self.load_branch_state()
         if not state["local-sha"] or state["pushed"]:
@@ -2439,6 +2481,9 @@ class Closing:
         into the target branch using the project's `ci_config_path` (`_ci_project`).
         """
         if head not in self._ci_checks:
+            if self.cloneless:
+                self._ci_checks[head] = cirules._unchecked("режим без локального клона")
+                return self._ci_checks[head]
             project = self._ci_project()
             self._ci_checks[head] = cirules.check(
                 self.repo, head, self.target, source=self.branch,
@@ -5922,6 +5967,29 @@ def _pick_target_pipeline(found: list, *, pinned_id=None):
     return _earliest(items)
 
 
+def _repo_project_mismatch(repo: str, project: str, profile) -> str:
+    """Return a mismatch reason if `repo` is a git checkout whose origin points to a different
+    GitLab host or project than `project`, or "" if compatible or indeterminate.
+    """
+    if not vcs.is_repo(repo):
+        return ""
+    host, origin_path = vcs.split_remote(vcs.remote_url(repo))
+    if not origin_path:
+        return ""
+    expected_host = urlsplit(profile.gitlab.base or "").netloc.split("@")[-1].split(":")[0]
+    if expected_host and host and host.casefold() != expected_host.casefold():
+        return (
+            f"origin каталога {repo} ведёт на {host}/{origin_path}, "
+            f"а профиль \"{profile.name}\" описывает GitLab {expected_host}"
+        )
+    wanted = str(project or "").strip().strip("/")
+    if wanted.endswith(".git"):
+        wanted = wanted[:-4]
+    if wanted and not wanted.isdigit() and origin_path.casefold() != wanted.casefold():
+        return f"origin каталога {repo} указывает на проект {origin_path}, а не на {wanted}"
+    return ""
+
+
 def _reject_repo_slug(repo: str, project="") -> None:
     """Fail fast when --repo receives a GitLab project slug instead of a local directory."""
     slug = gitlab.project_path_from_repo(repo)
@@ -6322,6 +6390,7 @@ def mr_create(
     allow_keys: str = "",
     reviewer: str = "",
     repo: str = ".",
+    repo_explicit: bool | None = None,
     project: str = "",
     target: str = "",
     apply: bool = False,
@@ -6412,6 +6481,7 @@ def mr_create(
         source,
         profile=profile,
         repo=repo,
+        repo_explicit=repo_explicit,
         project=project,
         target=target,
         apply=apply,

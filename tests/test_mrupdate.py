@@ -399,3 +399,70 @@ def test_title_and_description_go_in_one_put(tmp_path):
         "title": new_title,
         "description": NEW_TEXT,
     }
+
+
+def test_cli_mr_update_without_title_updates_ready_and_reviewer_and_rejects_blank_title(
+    tmp_path, monkeypatch, capsys
+):
+    """CLI mr-update passes title=None when --title is omitted, while rejecting explicit blank --title."""
+    from devflowctl import cli, gitlab
+
+    prof = tmp_path / "devflowctl.toml"
+    prof.write_text(
+        '[jira]\nbase = "https://issues.example.com"\n'
+        '[gitlab]\nbase = "https://git.example.com"\n'
+        '[confluence]\nbase = "https://wiki.example.com"\nspace = "DOCS"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    monkeypatch.setenv("GITLAB_TOKEN", "dummy-token")
+
+    reviewer = {"id": 77, "username": "galr", "name": "Reviewer"}
+    after = {**READY, "reviewers": [reviewer]}
+    transport = (
+        RouteTransport()
+        .add("GET", "/users?username=galr", 200, [reviewer])
+        .add("PUT", "/merge_requests/62", 200, after)
+        .sequence("GET", "/merge_requests/62", [(200, DRAFT), (200, after)])
+    )
+    real_api = gitlab.api
+    monkeypatch.setattr(
+        gitlab,
+        "api",
+        lambda profile, base="", **kw: real_api(profile, base, transport=transport, **kw),
+    )
+
+    rc = cli.main([
+        "mr-update",
+        "62",
+        "--profile", str(prof),
+        "--project", PROJECT,
+        "--ready",
+        "--reviewer", "galr",
+        "--apply",
+        "--quiet",
+    ])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is True
+    assert payload["status"] == "updated"
+    assert payload["draft-change"] == {"from": True, "to": False}
+    assert payload["reviewer-change"] == {"from": [], "to": ["galr"]}
+    puts = [call for call in transport.calls if call["method"] == "PUT"]
+    assert len(puts) == 1
+    assert json.loads(puts[0]["data"]) == {"title": TITLE, "reviewer_ids": [77]}
+
+    for bad_title in ("", "   "):
+        rc_bad = cli.main([
+            "mr-update",
+            "62",
+            "--profile", str(prof),
+            "--project", PROJECT,
+            "--ready",
+            "--title", bad_title,
+            "--quiet",
+        ])
+        assert rc_bad == 1
+        err_payload = json.loads(capsys.readouterr().err)
+        assert err_payload["ok"] is False
+        assert "новый заголовок MR пуст (--title)" in err_payload["error"]

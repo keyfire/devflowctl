@@ -1647,3 +1647,92 @@ def test_ci_packages_upload_cli_flags_parse_and_forward(monkeypatch):
     assert seen["file"] == "dist/app.bin"
     assert seen["remote_name"] == "app-v2.bin"
     assert seen["apply"] is True
+
+
+def test_cli_mr_create_auto_cloneless_from_foreign_git_cwd_vs_explicit_repo(
+    tmp_path, monkeypatch, capsys
+):
+    """CLI mr-create without --repo auto-enables cloneless in a foreign git cwd, while explicit
+    --repo . stays local and prints a project-mismatch hint.
+    """
+    import subprocess
+
+    from devflowctl import gitlab
+    from fixtures import RouteTransport
+
+    prof = tmp_path / "devflowctl.toml"
+    prof.write_text(
+        '[jira]\nbase = "https://issues.example.com"\n'
+        '[gitlab]\nbase = "https://git.example.com"\n'
+        '[confluence]\nbase = "https://wiki.example.com"\nspace = "DOCS"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    monkeypatch.setenv("GITLAB_TOKEN", "dummy-token")
+
+    foreign = tmp_path / "foreign-cli-repo"
+    subprocess.run(
+        ["git", "init", "-q", "-b", "main", str(foreign)],
+        check=True,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        ["git", "-C", str(foreign), "remote", "add", "origin", "https://git.example.com/acme/other.git"],
+        check=True,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+    )
+    monkeypatch.chdir(foreign)
+
+    remote_sha = "d" * 40
+    transport = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Fremote", 200, {"name": "feat/remote", "commit": {"id": remote_sha}})
+        .add("GET", "/merge_requests?", 200, [])
+    )
+    real_api = gitlab.api
+    monkeypatch.setattr(
+        gitlab,
+        "api",
+        lambda profile, base="", **kw: real_api(profile, base, transport=transport, **kw),
+    )
+
+    rc_auto = cli.main([
+        "mr-create",
+        "--profile", str(prof),
+        "--project", "acme/web-portal",
+        "--source", "feat/remote",
+        "--target", "main",
+        "--title", "Remote MR",
+        "--step", "mr",
+        "--json",
+        "--quiet",
+    ])
+    assert rc_auto == 0
+    auto_payload = json.loads(capsys.readouterr().out)
+    assert auto_payload["ok"] is True
+    mr_auto = next(s for s in auto_payload["steps"] if s["step"] == "mr")
+    assert mr_auto["status"] == "planned"
+    assert mr_auto["branch"]["cloneless"] is True
+    assert "acme/other" in mr_auto["branch"]["cloneless-reason"]
+
+    rc_explicit = cli.main([
+        "mr-create",
+        "--profile", str(prof),
+        "--repo", ".",
+        "--project", "acme/web-portal",
+        "--source", "feat/remote",
+        "--target", "main",
+        "--title", "Remote MR",
+        "--step", "mr",
+        "--json",
+        "--quiet",
+    ])
+    assert rc_explicit == 1
+    explicit_payload = json.loads(capsys.readouterr().out)
+    assert explicit_payload["ok"] is False
+    mr_explicit = next(s for s in explicit_payload["steps"] if s["step"] == "mr")
+    assert mr_explicit["status"] == "blocked"
+    assert "acme/other" in mr_explicit["message"]
+    assert "acme/web-portal" in mr_explicit["message"]

@@ -404,7 +404,7 @@ def mr_create(
     description_file="",
     allow_keys="",
     reviewer="",
-    repo=".",
+    repo=None,
     project="",
     target="",
     apply=False,
@@ -429,11 +429,13 @@ def mr_create(
     insecure=False,
 ):
     """Command handler: collect parameters and delegate to taskclose."""
-    contour = _profile(profile, "." if gitlab.project_path_from_repo(repo) else (repo or "."))
-    taskclose._reject_repo_slug(repo, project)
+    repo_explicit = bool(repo is not None and str(repo).strip())
+    repo_arg = str(repo).strip() if repo_explicit else "."
+    contour = _profile(profile, "." if gitlab.project_path_from_repo(repo_arg) else repo_arg)
+    taskclose._reject_repo_slug(repo_arg, project)
     runtime.say(f"контур: {contour.name} ({contour.source})")
     runtime.say(
-        (f"MR ветки {source}" if source else f"MR текущей ветки каталога {repo or '.'}")
+        (f"MR ветки {source}" if source else f"MR текущей ветки каталога {repo_arg}")
         + f": {'выполнение' if apply else 'сухой прогон'}"
     )
     mcp_budget = taskclose.MCP_SAFE_WAIT_BUDGET if runtime.surface == "mcp" else None
@@ -453,7 +455,8 @@ def mr_create(
         description_file=description_file or "",
         allow_keys=joined(allow_keys, ","),
         reviewer=reviewer or "",
-        repo=repo or ".",
+        repo=repo_arg,
+        repo_explicit=repo_explicit,
         project=str(project or ""),
         target=target or "",
         apply=bool(apply),
@@ -522,7 +525,6 @@ MR_CREATE = Spec(
         Option("--profile", help=PROFILE_HELP),
         Option(
             "--repo",
-            default=".",
             help=(
                 "каталог рабочего дерева ветки (по умолчанию текущий; при явных --project, "
                 "--source и --target MR можно создать и без локального git-дерева)"
