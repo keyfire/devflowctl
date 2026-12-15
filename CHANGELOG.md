@@ -7,6 +7,21 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-15 – 0.3.1
+
+### Fixed
+
+- **`mr_update` without a title in MCP and CLI.** Leaving `title` omitted now passes `None` instead
+  of an empty string, so marking a draft merge request ready, assigning reviewers, or replacing the
+  description works without specifying a new title. Passing an explicit empty or whitespace-only
+  `--title` still fails before any request.
+
+- **Cloneless `mr-create` from an unrelated git checkout.** When `--project`, `--source`, and
+  `--target` are given without `--repo` and the current directory belongs to a different GitLab
+  project or server, `mr-create` now switches to cloneless mode automatically and notes why. When
+  `--repo` is passed explicitly for a mismatched project and the branch is missing, the refusal
+  calls out the mismatch.
+
 ## 2026-12-14 – 0.3.0
 
 ### Added
