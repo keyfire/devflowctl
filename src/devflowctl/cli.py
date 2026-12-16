@@ -246,6 +246,22 @@ def _argument_kwargs(option) -> dict:
     return kwargs
 
 
+def _positional_type(converter):
+    """Preserve `argparse.SUPPRESS` on Python 3.10, which passes the sentinel string to `type`
+    for optional (`nargs="?"`) positional arguments.
+    """
+    if converter is str:
+        return converter
+
+    def _convert(value):
+        if value is argparse.SUPPRESS or value == argparse.SUPPRESS:
+            return argparse.SUPPRESS
+        return converter(value)
+
+    _convert.__name__ = getattr(converter, "__name__", "value")
+    return _convert
+
+
 def _add_aliased_positional(parser, option, extra_aliases=()):
     """Register a mutually exclusive positional argument and named option pair.
 
@@ -258,7 +274,7 @@ def _add_aliased_positional(parser, option, extra_aliases=()):
     kwargs.pop("required", None)
     # Suppress the optional positional default so an omitted positional argument does not
     # overwrite a flag value.
-    kwargs.update(nargs="?", default=argparse.SUPPRESS)
+    kwargs.update(nargs="?", default=argparse.SUPPRESS, type=_positional_type(option.type))
     group.add_argument(option.name, **kwargs)
     alias = {"help": f"то же, что позиционный аргумент {option.name}"}
     if option.multiple:

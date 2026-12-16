@@ -1458,6 +1458,8 @@ def test_cli_parameter_aliases_and_positional_issue_keys():
     assert parser.parse_args(["wait", "--pipeline-id", "93"]).pipeline == 93
 
     # Optional positional arguments for ci-jobs [PIPELINE] and ci-pipelines [PROJECT].
+    assert cli._positional_type(int)(argparse.SUPPRESS) is argparse.SUPPRESS
+    assert cli._positional_type(int)("505") == 505
     assert parser.parse_args(["ci-jobs"]).pipeline is None
     assert parser.parse_args(["ci-jobs", "505"]).pipeline == 505
     jobs_pos_after = parser.parse_args(["ci-jobs", "--project", "acme/web", "506", "--failed"])
