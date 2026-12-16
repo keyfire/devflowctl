@@ -12,14 +12,14 @@ CI and repository commands work against **GitLab REST API v4** without requiring
 
 | Command | Purpose |
 |---|---|
-| `ci-pipelines` | List pipelines of a project or merge request (`--mr`) with branch (`--ref`), `--status`, `--source` and `--sha` filters. |
-| `ci-jobs` | List jobs of a pipeline selected by `--pipeline`, `--mr` (its current head pipeline) or `--ref` (latest pipeline on that branch), with optional `--failed-only`. |
-| `ci-trace` | Read and analyze a job log: stripped ANSI escape codes, `--tail` / `--head`, `--errors` extraction, `--grep` regex search with context lines and GitLab section timing breakdown (`--timings`). |
-| `ci-artifact` | Download a single artifact file (`--artifact-path`) or the entire job artifact archive (`--out`). |
+| `ci-pipelines` | List pipelines of a project (optionally positional `[PROJECT]` or `--project`) or merge request (`--mr`) with branch (`--ref`), `--status`, `--source` and `--sha` filters. |
+| `ci-jobs` | List jobs of a pipeline selected positionally (`[PIPELINE]`), by `--pipeline` / `--pipeline-id`, `--mr` (its current head pipeline) or `--branch` (latest pipeline on that branch), with optional `--failed`. |
+| `ci-trace` | Read and analyze a job log: stripped ANSI escape codes, `--tail` / `--head`, `--errors` extraction, `--grep` regex search with context lines and GitLab section timing breakdown (`--sections`). |
+| `ci-artifact` | Download a single artifact file (`--path`) or the entire job artifact archive (`--archive`, `--out`), or list archive paths (`--list-paths`) with optional `--path-prefix` filtering; accepts `--job` or `--job-id`. |
 | `ci-run` | Start a new pipeline on `--ref` with optional `--var KEY=VALUE` variables (dry-run by default, executes with `--apply`). |
-| `ci-retry` | Retry a failed or canceled job (`--job`) or pipeline (`--pipeline`) (dry-run by default). |
-| `ci-cancel` | Cancel a running pipeline (`--pipeline`) or job (`--job`) (dry-run by default). |
-| `ci-play` | Trigger a `manual` job (`--job`) with optional `--var KEY=VALUE` variables (dry-run by default). |
+| `ci-retry` | Retry a failed or canceled job (`--job` / `--job-id`) or pipeline (`--pipeline` / `--pipeline-id`) (dry-run by default). |
+| `ci-cancel` | Cancel a running pipeline (`--pipeline` / `--pipeline-id`) or job (`--job` / `--job-id`) (dry-run by default). |
+| `ci-play` | Trigger a `manual` job (`--job` / `--job-id`) with optional `--var KEY=VALUE` variables (dry-run by default). |
 | `ci-vars` | List project CI/CD variable metadata (`key`, `protected`, `masked`, `environment-scope`) strictly without secret values. |
 | `ci-runners` | List project runners with `--status`, `--tag` and `--paused` filters. |
 | `ci-packages` | List packages in the project Package Registry, inspect package files (`--files`), download (`--download`), upload a file to the Generic Package Registry (`--upload`) or delete (`--delete-file`). |

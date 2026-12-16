@@ -248,18 +248,18 @@ def _named_wait(value: str) -> str:
     return name
 
 
-def _parse_pipeline_id(value) -> int | None:
+def _parse_pipeline_id(value, param_name: str = "--pipeline") -> int | None:
     """Validate the pipeline ID for wait --pipeline: positive integer or None."""
     if value is None:
         return None
     if isinstance(value, bool):
         raise ConfigError(
-            f"некорректный номер конвейера (--pipeline={value!r}): ожидается положительное целое число"
+            f"некорректный номер конвейера ({param_name}={value!r}): ожидается положительное целое число"
         )
     if isinstance(value, int):
         if value <= 0:
             raise ConfigError(
-                f"некорректный номер конвейера (--pipeline={value}): ожидается положительное целое число"
+                f"некорректный номер конвейера ({param_name}={value}): ожидается положительное целое число"
             )
         return value
     if isinstance(value, str):
@@ -268,32 +268,43 @@ def _parse_pipeline_id(value) -> int | None:
             return None
         if not raw.isdigit():
             raise ConfigError(
-                f"некорректный номер конвейера (--pipeline={value!r}): ожидается положительное целое число"
+                f"некорректный номер конвейера ({param_name}={value!r}): ожидается положительное целое число"
             )
         number = int(raw)
         if number <= 0:
             raise ConfigError(
-                f"некорректный номер конвейера (--pipeline={value!r}): ожидается положительное целое число"
+                f"некорректный номер конвейера ({param_name}={value!r}): ожидается положительное целое число"
             )
         return number
     raise ConfigError(
-        f"некорректный номер конвейера (--pipeline={value!r}): ожидается положительное целое число"
+        f"некорректный номер конвейера ({param_name}={value!r}): ожидается положительное целое число"
     )
 
 
-def _resolve_wait_target(until: str, pipeline) -> tuple[str, int | None]:
-    """Resolve --until and --pipeline into (wait_kind, pipeline_id|None) before making network
-    requests.
+def _resolve_pipeline_alias(pipeline, pipeline_id=None) -> int | None:
+    """Resolve wait --pipeline and its alias --pipeline-id before any network call."""
+    first = _parse_pipeline_id(pipeline, "--pipeline")
+    second = _parse_pipeline_id(pipeline_id, "--pipeline-id")
+    if first is not None and second is not None and first != second:
+        raise ConfigError(
+            f"указаны два разных номера конвейера: pipeline={first} и pipeline_id={second}; оставьте один"
+        )
+    return first if first is not None else second
+
+
+def _resolve_wait_target(until: str, pipeline, pipeline_id=None) -> tuple[str, int | None]:
+    """Resolve --until and --pipeline/--pipeline-id into (wait_kind, pipeline_id|None) before
+    making network requests.
     """
-    pipeline_id = _parse_pipeline_id(pipeline)
+    resolved_pipeline = _resolve_pipeline_alias(pipeline, pipeline_id)
     until_name = (until or "").strip().lower()
-    if pipeline_id is not None:
+    if resolved_pipeline is not None:
         if until_name and until_name != "pipeline":
             raise ConfigError(
                 f"ключ --pipeline не сочетается с --until {until_name}: уберите --until "
                 "или используйте --until pipeline"
             )
-        return "pipeline", pipeline_id
+        return "pipeline", resolved_pipeline
     if until_name == "pipeline":
         raise ConfigError(
             "для --until pipeline укажите номер конвейера ключом --pipeline <номер>"
@@ -6206,6 +6217,7 @@ def wait(
     until: str = "",
     *,
     pipeline=None,
+    pipeline_id=None,
     profile=None,
     issue: str = "",
     branch: str = "",
@@ -6241,7 +6253,7 @@ def wait(
     Tests inject sleep and clock together so mocked sleeps advance simulated time without
     blocking until timeout.
     """
-    kind, pipeline_id = _resolve_wait_target(until, pipeline)
+    kind, resolved_pipeline = _resolve_wait_target(until, pipeline, pipeline_id)
     profile = need_profile(profile)
     resolved_project = str(project or "").strip()
     if not resolved_project:
@@ -6253,7 +6265,7 @@ def wait(
             profile, gitlab_base, token_env=token_env, verify_tls=verify_tls, timeout=timeout
         )
     rerun_kwargs = (
-        {"pipeline": pipeline_id}
+        {"pipeline": resolved_pipeline}
         if kind == "pipeline"
         else {"until": kind, "issue": (issue or "").strip(), "branch": branch, "target": target}
     )
@@ -6286,7 +6298,7 @@ def wait(
             token_env=token_env,
         ),
     )
-    report = waiting.run_wait(kind, pipeline_id=pipeline_id)
+    report = waiting.run_wait(kind, pipeline_id=resolved_pipeline)
     if out:
         report["out"] = save_json(out, report)
     return report

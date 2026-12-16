@@ -108,7 +108,7 @@ CI_JOBS = Spec(
     compact=brief.ci_jobs_answer,
     compact_note=CI_JOBS_NOTE,
     arguments=[
-        *_pipeline_options(),
+        *_pipeline_options(positional=True),
         Option("--failed", type=bool, help="показывать только упавшие джобы"),
         *_gitlab_options(),
     ],
@@ -312,9 +312,11 @@ def ci_artifact(
     /,
     *,
     job=0,
+    job_id=None,
     path="",
     archive=False,
     list_paths=False,
+    path_prefix="",
     out="",
     output="",
     profile="",
@@ -326,13 +328,15 @@ def ci_artifact(
     insecure=False,
 ):
     """Handler for the ci-artifact command."""
+    resolved_job = gitlabread._resolve_int_alias(job, job_id, "job", "job_id", "номера джобы")
     resolved_out = gitlabread._resolve_str_alias(out, output, "out", "output", "пути сохранения")
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return gitlabread.ci_artifact(
-        job=int(job or 0),
+        job=resolved_job,
         path=path or "",
         archive=bool(archive),
         list_paths=bool(list_paths),
+        path_prefix=path_prefix or "",
         out=resolved_out,
         **common,
     )
@@ -343,7 +347,8 @@ CI_ARTIFACT = Spec(
     help=CI_ARTIFACT_HELP,
     handler=ci_artifact,
     arguments=[
-        Option("--job", type=int, help="номер джобы (показывает ci-jobs)", required=True),
+        Option("--job", type=int, help="номер джобы (показывает ci-jobs; принимается и --job-id)", required=True),
+        Option("--job-id", type=int, alias_of="job", help="синоним --job: номер джобы"),
         Option("--path", help="путь файла внутри артефактов, например reports/junit.xml"),
         Option("--archive", type=bool, help="весь архив артефактов (zip) вместо одного файла"),
         Option(
@@ -351,8 +356,15 @@ CI_ARTIFACT = Spec(
             type=bool,
             help=(
                 "перечислить пути внутри артефактов вместо скачивания: --out не нужен, "
-                "путей в отчёте – поле paths, сколько их всего – paths-total. Читается "
-                "хвост архива Range-запросом; способ чтения – в поле paths-source"
+                "путей в отчёте – поле paths, сколько их всего – paths-total и total-paths. "
+                "Читается хвост архива Range-запросом; способ чтения – в поле paths-source"
+            ),
+        ),
+        Option(
+            "--path-prefix",
+            help=(
+                "фильтр путей внутри артефактов по префиксу (только с --list-paths; "
+                "слеши нормализуются к \"/\", ведущий \"/\" снимается, регистр учитывается)"
             ),
         ),
         Option(
@@ -555,6 +567,16 @@ CI_PIPELINES = Spec(
     handler=ci_pipelines,
     arguments=[
         Option(
+            "project",
+            required=False,
+            cli_alias="--project",
+            help=(
+                "проект GitLab: номер или \"группа/проект\" (принимается позиционно или "
+                "ключом --project; по умолчанию – project из профиля, иначе remote рабочего "
+                "каталога; remote другого сервера – отказ)"
+            ),
+        ),
+        Option(
             "--mr",
             type=int,
             help="номер MR (iid) – список конвейеров этого MR (не сочетается с --ref)",
@@ -575,7 +597,7 @@ CI_PIPELINES = Spec(
             default=gitlabread.DEFAULT_PIPELINES_LIMIT,
             help=f"сколько последних конвейеров вернуть (по умолчанию {gitlabread.DEFAULT_PIPELINES_LIMIT}, до 100)",
         ),
-        *_gitlab_options(),
+        *_gitlab_options(include_project=False),
     ],
 )
 

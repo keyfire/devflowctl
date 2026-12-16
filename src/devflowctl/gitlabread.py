@@ -1136,13 +1136,20 @@ def _timing_by_name(reader, *, name: str, selection: dict) -> dict:
     return report
 
 
+def _normalize_path_prefix(prefix: str) -> str:
+    """Normalize an artifact path prefix: replace backslashes with '/' and strip leading '/'."""
+    return (prefix or "").strip().replace("\\", "/").lstrip("/")
+
+
 def ci_artifact(
     *,
     profile=None,
     job=0,
+    job_id=None,
     path: str = "",
     archive: bool = False,
     list_paths: bool = False,
+    path_prefix: str = "",
     out: str = "",
     output: str = "",
     repo: str = ".",
@@ -1155,19 +1162,21 @@ def ci_artifact(
     log=None,
 ) -> dict:
     """Download a single artifact file or the full archive byte-for-byte via --out, or list archive
-    paths with --list-paths.
+    paths with --list-paths (optionally filtered by --path-prefix).
 
     Requires --out for downloads before making any request (not needed for --list-paths).
     Paths are fetched from the ZIP tail via a 64 KB Range request (falling back to a full
     download if unsupported, reported in paths-source) and are also attached on 404 errors
     with sibling entries prioritized.
     """
+    job = _resolve_int_alias(job, job_id, "job", "job_id", "номера джобы")
     out = _resolve_str_alias(out, output, "out", "output", "пути сохранения")
     reader = _reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
         token_env=token_env, verify_tls=verify_tls, timeout=timeout, log=log,
     )
     wanted = (path or "").strip().lstrip("/")
+    raw_prefix = (path_prefix or "").strip()
     if not job:
         return reader.refuse("укажите джобу: --job <номер> (номера показывает ci-jobs)")
     if archive and wanted:
@@ -1175,6 +1184,8 @@ def ci_artifact(
             "--path и --archive вместе не имеют смысла: либо один файл из артефактов, "
             "либо весь архив"
         )
+    if raw_prefix and not list_paths:
+        return reader.refuse("--path-prefix используется только вместе с --list-paths")
     if not archive and not wanted and not list_paths:
         return reader.refuse(
             "укажите --path <путь внутри артефактов>, --archive – весь архив zip, "
@@ -1191,7 +1202,7 @@ def ci_artifact(
     card = gitlab.job_card(found)
     facts = {"job": card, "archive": bool(archive), "path": wanted or None, "artifacts": artifacts_of(found)}
     if list_paths:
-        return _artifact_listing(reader, card, found, facts)
+        return _artifact_listing(reader, card, found, facts, path_prefix=path_prefix)
     if archive:
         body, reply = gitlab.job_artifacts_archive(reader.client, reader.project, card["id"])
         what = "архив артефактов"
@@ -1328,21 +1339,38 @@ def _paths_by_range(reader, card: dict, size: int) -> tuple:
     }
 
 
-def _artifact_listing(reader, card: dict, job: dict, facts: dict) -> dict:
-    """Build the --list-paths response showing job artifact entries."""
-    shown, total, source = _paths_of(reader, card, job)
-    if not total:
+def _artifact_listing(
+    reader, card: dict, job: dict, facts: dict, path_prefix: str = ""
+) -> dict:
+    """Build the --list-paths response showing job artifact entries, optionally filtered by
+    path_prefix.
+    """
+    size = _archive_size(job)
+    raw_paths, source = _read_paths(reader, card, size) if size else (None, {})
+    if not raw_paths:
         note = artifacts_note(job)
         if source.get("why"):
             note += f"; куском прочитать не вышло: {source['why']}"
         return reader.refuse(f"перечень путей не прочитан: {note}", **facts)
-    reader.say(f"в артефактах джобы {card['id']} файлов: {total} ({_how_read(source)})")
+    total_paths = len(raw_paths)
+    prefix = _normalize_path_prefix(path_prefix)
+    matched = [item for item in raw_paths if item.startswith(prefix)] if prefix else list(raw_paths)
+    shown = matched[:PATHS_SHOWN]
+    if prefix:
+        reader.say(
+            f"в артефактах джобы {card['id']} по префиксу \"{prefix}\": "
+            f"{len(matched)} из {total_paths} ({_how_read(source)})"
+        )
+    else:
+        reader.say(f"в артефактах джобы {card['id']} файлов: {total_paths} ({_how_read(source)})")
     return reader.report(
         **facts,
         paths=shown,
         **{
-            "paths-total": total,
-            "paths-truncated": total > len(shown),
+            "paths-total": len(matched),
+            "total-paths": total_paths,
+            "path-prefix": prefix or None,
+            "paths-truncated": len(matched) > len(shown),
             "paths-source": source,
         },
     )

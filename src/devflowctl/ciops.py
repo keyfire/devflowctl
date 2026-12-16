@@ -300,21 +300,49 @@ def ci_run(
     )
 
 
-def _resolve_job_or_pipeline(job, pipeline, *, action_word: str) -> tuple[str, int]:
+def resolve_positive_int_alias(
+    primary,
+    alias,
+    primary_name: str,
+    alias_name: str,
+    label: str,
+) -> int | None:
+    """Resolve a positive integer parameter and its alias before any network call."""
+    first = parse_positive_int(primary, primary_name, label)
+    second = parse_positive_int(alias, alias_name, label)
+    if first is not None and second is not None and first != second:
+        raise ConfigError(
+            f"указаны два разных {label}: {primary_name}={first} и {alias_name}={second}; оставьте один"
+        )
+    return first if first is not None else second
+
+
+def _resolve_job_or_pipeline(
+    job,
+    pipeline,
+    *,
+    job_id=None,
+    pipeline_id=None,
+    action_word: str,
+) -> tuple[str, int]:
     """Validate mutually exclusive --job / --pipeline pair before network requests."""
-    job_id = parse_positive_int(job, "--job", "номер джобы")
-    pipeline_id = parse_positive_int(pipeline, "--pipeline", "номер конвейера")
-    if job_id is not None and pipeline_id is not None:
+    resolved_job = resolve_positive_int_alias(
+        job, job_id, "--job", "--job-id", "номера джобы"
+    )
+    resolved_pipeline = resolve_positive_int_alias(
+        pipeline, pipeline_id, "--pipeline", "--pipeline-id", "номера конвейера"
+    )
+    if resolved_job is not None and resolved_pipeline is not None:
         raise ConfigError(
             f"укажите что-то одно для {action_word}: --job или --pipeline"
         )
-    if job_id is None and pipeline_id is None:
+    if resolved_job is None and resolved_pipeline is None:
         raise ConfigError(
             f"укажите цель {action_word}: --job <номер> или --pipeline <номер>"
         )
-    if job_id is not None:
-        return "job", job_id
-    return "pipeline", pipeline_id
+    if resolved_job is not None:
+        return "job", resolved_job
+    return "pipeline", resolved_pipeline
 
 
 def _ci_target_action(
@@ -325,7 +353,9 @@ def _ci_target_action(
     verb_done: str,
     profile=None,
     job=None,
+    job_id=None,
     pipeline=None,
+    pipeline_id=None,
     apply: bool = False,
     repo: str = ".",
     project="",
@@ -337,7 +367,9 @@ def _ci_target_action(
     log=None,
 ) -> dict:
     """Shared implementation of ci-retry and ci-cancel for --job or --pipeline."""
-    target_type, target_id = _resolve_job_or_pipeline(job, pipeline, action_word=action_noun)
+    target_type, target_id = _resolve_job_or_pipeline(
+        job, pipeline, job_id=job_id, pipeline_id=pipeline_id, action_word=action_noun
+    )
     reader = _reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
         token_env=token_env, verify_tls=verify_tls, timeout=timeout, log=log,
@@ -408,7 +440,9 @@ def ci_retry(
     *,
     profile=None,
     job=None,
+    job_id=None,
     pipeline=None,
+    pipeline_id=None,
     apply: bool = False,
     repo: str = ".",
     project="",
@@ -427,7 +461,9 @@ def ci_retry(
         verb_done="перезапущен объект",
         profile=profile,
         job=job,
+        job_id=job_id,
         pipeline=pipeline,
+        pipeline_id=pipeline_id,
         apply=apply,
         repo=repo,
         project=project,
@@ -444,7 +480,9 @@ def ci_cancel(
     *,
     profile=None,
     job=None,
+    job_id=None,
     pipeline=None,
+    pipeline_id=None,
     apply: bool = False,
     repo: str = ".",
     project="",
@@ -463,7 +501,9 @@ def ci_cancel(
         verb_done="отменен объект",
         profile=profile,
         job=job,
+        job_id=job_id,
         pipeline=pipeline,
+        pipeline_id=pipeline_id,
         apply=apply,
         repo=repo,
         project=project,
@@ -480,6 +520,7 @@ def ci_play(
     *,
     profile=None,
     job=None,
+    job_id=None,
     var=None,
     variables=None,
     apply: bool = False,
@@ -493,9 +534,10 @@ def ci_play(
     log=None,
 ) -> dict:
     """Start a manual job (--job) with optional variables; dry-run by default."""
-    job_id = parse_positive_int(job, "--job", "номер джобы")
-    if job_id is None:
+    resolved_job = resolve_positive_int_alias(job, job_id, "--job", "--job-id", "номер джобы")
+    if resolved_job is None:
         raise ConfigError("укажите номер ручной джобы ключом --job <номер>")
+    job_id = resolved_job
     pairs = parse_variables(var, variables)
     keys = [key for key, _ in pairs]
     masked = safe_variables_view(pairs)

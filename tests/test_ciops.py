@@ -916,3 +916,46 @@ def test_ci_packages_upload_validation_blocked_before_network(tmp_path):
                 **kwargs,
             )
     assert no_calls.calls == []
+
+
+def test_ci_retry_cancel_play_and_wait_accept_id_aliases_and_reject_conflicts(tmp_path):
+    """ci_retry, ci_cancel, ci_play, and wait accept job_id/pipeline_id aliases and reject
+    mismatches before any network request.
+    """
+    no_calls = RouteTransport()
+    api_client = _client(no_calls)
+
+    for fn in (ciops.ci_retry, ciops.ci_cancel):
+        with pytest.raises(ConfigError):
+            fn(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), job=10, job_id=20, client=api_client)
+        with pytest.raises(ConfigError):
+            fn(
+                profile=CONTOUR, project=PROJECT, repo=str(tmp_path),
+                pipeline=10, pipeline_id=20, client=api_client,
+            )
+        with pytest.raises(ConfigError, match="что-то одно"):
+            fn(
+                profile=CONTOUR, project=PROJECT, repo=str(tmp_path),
+                job_id=10, pipeline_id=20, client=api_client,
+            )
+        rep_job = fn(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), job_id=900910, client=api_client)
+        assert rep_job["ok"] is True and rep_job["target-type"] == "job" and rep_job["job-id"] == 900910
+        rep_pl = fn(
+            profile=CONTOUR, project=PROJECT, repo=str(tmp_path),
+            pipeline=165901, pipeline_id=165901, client=api_client,
+        )
+        assert rep_pl["ok"] is True and rep_pl["target-type"] == "pipeline" and rep_pl["pipeline-id"] == 165901
+
+    with pytest.raises(ConfigError):
+        ciops.ci_play(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), job=10, job_id=20, client=api_client)
+    play_rep = ciops.ci_play(profile=CONTOUR, project=PROJECT, repo=str(tmp_path), job_id=900920, client=api_client)
+    assert play_rep["ok"] is True and play_rep["job-id"] == 900920
+
+    with pytest.raises(ConfigError):
+        taskclose.wait(
+            profile=CONTOUR, project=PROJECT, repo=str(tmp_path),
+            pipeline=10, pipeline_id=20, gitlab_client=api_client,
+        )
+    assert taskclose._resolve_wait_target("", None, pipeline_id=165901) == ("pipeline", 165901)
+    assert taskclose._resolve_wait_target("pipeline", 165901, pipeline_id=165901) == ("pipeline", 165901)
+    assert no_calls.calls == []

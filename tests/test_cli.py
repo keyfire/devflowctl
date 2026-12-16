@@ -1444,6 +1444,30 @@ def test_cli_parameter_aliases_and_positional_issue_keys():
     assert parser.parse_args(["ci-trace", "--name", "unit", "--pipeline-id", "502"]).pipeline == 502
     art_args = parser.parse_args(["ci-artifact", "--job", "77", "--path", "a.xml", "--output", "out.xml"])
     assert art_args.out == "out.xml"
+    art_alias = parser.parse_args([
+        "ci-artifact", "--job-id", "78", "--list-paths", "--path-prefix", "\\reports\\",
+    ])
+    assert art_alias.job == 78
+    assert art_alias.list_paths is True
+    assert art_alias.path_prefix == "\\reports\\"
+    assert parser.parse_args(["ci-retry", "--job-id", "81"]).job == 81
+    assert parser.parse_args(["ci-retry", "--pipeline-id", "91"]).pipeline == 91
+    assert parser.parse_args(["ci-cancel", "--job-id", "82"]).job == 82
+    assert parser.parse_args(["ci-cancel", "--pipeline-id", "92"]).pipeline == 92
+    assert parser.parse_args(["ci-play", "--job-id", "83"]).job == 83
+    assert parser.parse_args(["wait", "--pipeline-id", "93"]).pipeline == 93
+
+    # Optional positional arguments for ci-jobs [PIPELINE] and ci-pipelines [PROJECT].
+    assert parser.parse_args(["ci-jobs"]).pipeline is None
+    assert parser.parse_args(["ci-jobs", "505"]).pipeline == 505
+    jobs_pos_after = parser.parse_args(["ci-jobs", "--project", "acme/web", "506", "--failed"])
+    assert jobs_pos_after.pipeline == 506 and jobs_pos_after.project == "acme/web" and jobs_pos_after.failed is True
+    assert parser.parse_args(["ci-jobs", "--mr", "12"]).pipeline is None
+    assert parser.parse_args(["ci-pipelines"]).project is None
+    assert parser.parse_args(["ci-pipelines", "acme/web"]).project == "acme/web"
+    pl_pos = parser.parse_args(["ci-pipelines", "--ref", "main", "42"])
+    assert pl_pos.project == "42" and pl_pos.ref == "main"
+
     assert parser.parse_args(["confluence-search", "--query", "release notes"]).text == "release notes"
     pub_args = parser.parse_args([
         "confluence-publish", "--body-file", "page.xml", "--page", "100", "--version-message", "update",
@@ -1462,10 +1486,21 @@ def test_cli_parameter_aliases_and_positional_issue_keys():
     for bad in (
         ["ci-packages", "--package-name", "a", "--name", "b"],
         ["ci-jobs", "--pipeline", "1", "--pipeline-id", "2"],
+        ["ci-jobs", "1", "--pipeline", "2"],
+        ["ci-jobs", "1", "--pipeline-id", "2"],
+        ["ci-pipelines", "acme/web", "--project", "other/repo"],
+        ["ci-pipelines", "acme/web", "--project", "acme/web"],
         ["ci-trace", "--job", "1", "--job-id", "2"],
         ["ci-trace", "--pipeline", "1", "--pipeline-id", "2"],
         ["ci-trace", "--job", "1", "--grep", "a", "--match", "b"],
+        ["ci-artifact", "--job", "1", "--job-id", "2", "--list-paths"],
         ["ci-artifact", "--job", "1", "--path", "a", "--out", "x", "--output", "y"],
+        ["ci-retry", "--job", "1", "--job-id", "2"],
+        ["ci-retry", "--pipeline", "1", "--pipeline-id", "2"],
+        ["ci-cancel", "--job", "1", "--job-id", "2"],
+        ["ci-cancel", "--pipeline", "1", "--pipeline-id", "2"],
+        ["ci-play", "--job", "1", "--job-id", "2"],
+        ["wait", "--pipeline", "1", "--pipeline-id", "2"],
         ["confluence-search", "--text", "a", "--query", "b"],
         ["confluence-publish", "a.xml", "--body-file", "b.xml"],
         ["confluence-publish", "--file", "a.xml", "--body-file", "b.xml"],
@@ -1494,7 +1529,14 @@ def test_command_aliases_reject_conflicting_values_before_network():
         (commands.CI_TRACE, {"job": 10, "job_id": 20}),
         (commands.CI_TRACE, {"pipeline": 10, "pipeline_id": 20}),
         (commands.CI_TRACE, {"job": 10, "grep": ["a"], "match": ["b"]}),
+        (commands.CI_ARTIFACT, {"job": 10, "job_id": 20, "list_paths": True}),
         (commands.CI_ARTIFACT, {"job": 10, "path": "a.txt", "out": "a", "output": "b"}),
+        (commands.CI_RETRY, {"job": 10, "job_id": 20}),
+        (commands.CI_RETRY, {"pipeline": 10, "pipeline_id": 20}),
+        (commands.CI_CANCEL, {"job": 10, "job_id": 20}),
+        (commands.CI_CANCEL, {"pipeline": 10, "pipeline_id": 20}),
+        (commands.CI_PLAY, {"job": 10, "job_id": 20}),
+        (commands.WAIT, {"pipeline": 10, "pipeline_id": 20}),
         (commands.CONFLUENCE_SEARCH, {"text": "alpha", "query": "beta"}),
         (commands.CONFLUENCE_PUBLISH, {"file": "a.xml", "body_file": "b.xml"}),
         (commands.CONFLUENCE_PUBLISH, {"file": "a.xml", "message": "m1", "version_message": "m2"}),
@@ -1508,7 +1550,7 @@ def test_command_aliases_reject_conflicting_values_before_network():
 
 def test_command_aliases_forward_values_and_allow_identical_pairs(monkeypatch):
     """Alias parameters forward resolved values to backends and accept identical primary+alias."""
-    from devflowctl import gitlabread, searchops, taskclose, taskstart
+    from devflowctl import ciops, gitlabread, searchops, taskclose, taskstart
 
     seen = {}
 
@@ -1523,6 +1565,10 @@ def test_command_aliases_forward_values_and_allow_identical_pairs(monkeypatch):
     monkeypatch.setattr(gitlabread, "ci_jobs", record("ci_jobs"))
     monkeypatch.setattr(gitlabread, "ci_trace", record("ci_trace"))
     monkeypatch.setattr(gitlabread, "ci_artifact", record("ci_artifact"))
+    monkeypatch.setattr(ciops, "ci_retry", record("ci_retry"))
+    monkeypatch.setattr(ciops, "ci_cancel", record("ci_cancel"))
+    monkeypatch.setattr(ciops, "ci_play", record("ci_play"))
+    monkeypatch.setattr(taskclose, "wait", record("wait"))
     monkeypatch.setattr(searchops, "confluence_search", record("confluence_search"))
     monkeypatch.setattr(taskclose, "page_publish", record("page_publish"))
     monkeypatch.setattr(taskclose, "template_export", record("template_export"))
@@ -1543,8 +1589,44 @@ def test_command_aliases_forward_values_and_allow_identical_pairs(monkeypatch):
     assert seen["ci_trace"][1]["grep"] == ["ERROR"]
     assert seen["ci_trace"][1]["pipeline"] == 502
 
-    commands.invoke(commands.CI_ARTIFACT, commands.Runtime(), {"job": 77, "path": "a.xml", "output": "out.xml"})
+    commands.invoke(
+        commands.CI_ARTIFACT,
+        commands.Runtime(),
+        {"job_id": 77, "path": "a.xml", "output": "out.xml"},
+    )
+    assert seen["ci_artifact"][1]["job"] == 77
     assert seen["ci_artifact"][1]["out"] == "out.xml"
+    commands.invoke(
+        commands.CI_ARTIFACT,
+        commands.Runtime(),
+        {"job": 77, "job_id": 77, "list_paths": True, "path_prefix": "reports/"},
+    )
+    assert seen["ci_artifact"][1]["job"] == 77
+    assert seen["ci_artifact"][1]["path_prefix"] == "reports/"
+
+    commands.invoke(commands.CI_RETRY, commands.Runtime(), {"job_id": 81})
+    assert seen["ci_retry"][1]["job"] == 81 and seen["ci_retry"][1]["pipeline"] is None
+    commands.invoke(commands.CI_RETRY, commands.Runtime(), {"pipeline_id": 91})
+    assert seen["ci_retry"][1]["pipeline"] == 91 and seen["ci_retry"][1]["job"] is None
+    commands.invoke(commands.CI_RETRY, commands.Runtime(), {"pipeline": 91, "pipeline_id": 91})
+    assert seen["ci_retry"][1]["pipeline"] == 91
+
+    commands.invoke(commands.CI_CANCEL, commands.Runtime(), {"job_id": 82})
+    assert seen["ci_cancel"][1]["job"] == 82 and seen["ci_cancel"][1]["pipeline"] is None
+    commands.invoke(commands.CI_CANCEL, commands.Runtime(), {"pipeline_id": 92})
+    assert seen["ci_cancel"][1]["pipeline"] == 92 and seen["ci_cancel"][1]["job"] is None
+    commands.invoke(commands.CI_CANCEL, commands.Runtime(), {"job": 82, "job_id": 82})
+    assert seen["ci_cancel"][1]["job"] == 82
+
+    commands.invoke(commands.CI_PLAY, commands.Runtime(), {"job_id": 83})
+    assert seen["ci_play"][1]["job"] == 83
+    commands.invoke(commands.CI_PLAY, commands.Runtime(), {"job": 83, "job_id": 83})
+    assert seen["ci_play"][1]["job"] == 83
+
+    commands.invoke(commands.WAIT, commands.Runtime(), {"pipeline_id": 93})
+    assert seen["wait"][1]["pipeline"] == 93
+    commands.invoke(commands.WAIT, commands.Runtime(), {"pipeline": 93, "pipeline_id": 93})
+    assert seen["wait"][1]["pipeline"] == 93
 
     commands.invoke(commands.CONFLUENCE_SEARCH, commands.Runtime(), {"query": "architecture"})
     assert seen["confluence_search"][1]["text"] == "architecture"

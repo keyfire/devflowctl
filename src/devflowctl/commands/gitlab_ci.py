@@ -100,7 +100,9 @@ def ci_retry(
     /,
     *,
     job=None,
+    job_id=None,
     pipeline=None,
+    pipeline_id=None,
     apply=False,
     profile="",
     project="",
@@ -111,10 +113,14 @@ def ci_retry(
     insecure=False,
 ):
     """Handler for the ci-retry command."""
+    resolved_job = ciops.resolve_positive_int_alias(job, job_id, "job", "job_id", "номера джобы")
+    resolved_pipeline = ciops.resolve_positive_int_alias(
+        pipeline, pipeline_id, "pipeline", "pipeline_id", "номера конвейера"
+    )
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return ciops.ci_retry(
-        job=job,
-        pipeline=pipeline,
+        job=resolved_job,
+        pipeline=resolved_pipeline,
         apply=bool(apply),
         **common,
     )
@@ -125,8 +131,28 @@ CI_RETRY = Spec(
     help=CI_RETRY_HELP,
     handler=ci_retry,
     arguments=[
-        Option("--job", type=int, help="номер джобы для перезапуска (взаимоисключающе с --pipeline)"),
-        Option("--pipeline", type=int, help="номер конвейера для перезапуска (взаимоисключающе с --job)"),
+        Option(
+            "--job",
+            type=int,
+            help="номер джобы для перезапуска (взаимоисключающе с --pipeline; принимается и --job-id)",
+        ),
+        Option(
+            "--job-id",
+            type=int,
+            alias_of="job",
+            help="синоним --job: номер джобы для перезапуска",
+        ),
+        Option(
+            "--pipeline",
+            type=int,
+            help="номер конвейера для перезапуска (взаимоисключающе с --job; принимается и --pipeline-id)",
+        ),
+        Option(
+            "--pipeline-id",
+            type=int,
+            alias_of="pipeline",
+            help="синоним --pipeline: номер конвейера для перезапуска",
+        ),
         Option("--apply", type=bool, help="выполнить перезапуск в GitLab (без ключа – сухой прогон)"),
         *_gitlab_options(),
     ],
@@ -138,7 +164,9 @@ def ci_cancel(
     /,
     *,
     pipeline=None,
+    pipeline_id=None,
     job=None,
+    job_id=None,
     apply=False,
     profile="",
     project="",
@@ -149,10 +177,14 @@ def ci_cancel(
     insecure=False,
 ):
     """Handler for the ci-cancel command."""
+    resolved_pipeline = ciops.resolve_positive_int_alias(
+        pipeline, pipeline_id, "pipeline", "pipeline_id", "номера конвейера"
+    )
+    resolved_job = ciops.resolve_positive_int_alias(job, job_id, "job", "job_id", "номера джобы")
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return ciops.ci_cancel(
-        pipeline=pipeline,
-        job=job,
+        pipeline=resolved_pipeline,
+        job=resolved_job,
         apply=bool(apply),
         **common,
     )
@@ -163,8 +195,28 @@ CI_CANCEL = Spec(
     help=CI_CANCEL_HELP,
     handler=ci_cancel,
     arguments=[
-        Option("--pipeline", type=int, help="номер конвейера для отмены (взаимоисключающе с --job)"),
-        Option("--job", type=int, help="номер джобы для отмены (взаимоисключающе с --pipeline)"),
+        Option(
+            "--pipeline",
+            type=int,
+            help="номер конвейера для отмены (взаимоисключающе с --job; принимается и --pipeline-id)",
+        ),
+        Option(
+            "--pipeline-id",
+            type=int,
+            alias_of="pipeline",
+            help="синоним --pipeline: номер конвейера для отмены",
+        ),
+        Option(
+            "--job",
+            type=int,
+            help="номер джобы для отмены (взаимоисключающе с --pipeline; принимается и --job-id)",
+        ),
+        Option(
+            "--job-id",
+            type=int,
+            alias_of="job",
+            help="синоним --job: номер джобы для отмены",
+        ),
         Option("--apply", type=bool, help="выполнить отмену в GitLab (без ключа – сухой прогон)"),
         *_gitlab_options(),
     ],
@@ -176,6 +228,7 @@ def ci_play(
     /,
     *,
     job=None,
+    job_id=None,
     var=None,
     variables=None,
     apply=False,
@@ -188,9 +241,10 @@ def ci_play(
     insecure=False,
 ):
     """Handler for the ci-play command."""
+    resolved_job = ciops.resolve_positive_int_alias(job, job_id, "job", "job_id", "номера джобы")
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return ciops.ci_play(
-        job=job,
+        job=resolved_job,
         var=var,
         variables=variables,
         apply=bool(apply),
@@ -203,7 +257,8 @@ CI_PLAY = Spec(
     help=CI_PLAY_HELP,
     handler=ci_play,
     arguments=[
-        Option("--job", type=int, help="номер ручной (manual) джобы", required=True),
+        Option("--job", type=int, help="номер ручной (manual) джобы (принимается и --job-id)", required=True),
+        Option("--job-id", type=int, alias_of="job", help="синоним --job: номер ручной (manual) джобы"),
         Option(
             "--var",
             help="переменная джобы вида KEY=VALUE (job_variables_attributes)",

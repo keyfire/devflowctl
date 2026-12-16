@@ -199,12 +199,38 @@ def test_mcp_aliases_schema_and_conflict_checks(tmp_path):
         assert "issue" not in (schema.get("required") or ())
     assert "file" in mcp_server.tool_input_schema(tools["issue_comment"])["properties"]
 
+    # Optional CLI positionals on ci-jobs and ci-pipelines keep MCP schemas intact.
+    jobs_schema = mcp_server.tool_input_schema(tools["ci_jobs"])
+    assert "pipeline" in jobs_schema["properties"] and "pipeline_id" in jobs_schema["properties"]
+    assert "pipeline" not in (jobs_schema.get("required") or ())
+    pipelines_schema = mcp_server.tool_input_schema(tools["ci_pipelines"])
+    assert "project" in pipelines_schema["properties"]
+    assert "project" not in (pipelines_schema.get("required") or ())
+
+    # Unified CI aliases and ci_artifact path_prefix are exposed in MCP tool schemas.
+    for name in ("ci_retry", "ci_cancel"):
+        schema = mcp_server.tool_input_schema(tools[name])
+        assert {"job", "job_id", "pipeline", "pipeline_id"} <= set(schema["properties"])
+    for name in ("ci_play", "ci_artifact"):
+        schema = mcp_server.tool_input_schema(tools[name])
+        assert {"job", "job_id"} <= set(schema["properties"])
+        assert "job" not in (schema.get("required") or ())
+    assert "path_prefix" in mcp_server.tool_input_schema(tools["ci_artifact"])["properties"]
+    assert {"pipeline", "pipeline_id"} <= set(mcp_server.tool_input_schema(tools["wait"])["properties"])
+
     conflicts = (
         ("ci_packages", {"package_name": "a", "name": "b"}),
         ("ci_jobs", {"pipeline": 1, "pipeline_id": 2}),
         ("ci_trace", {"job": 1, "job_id": 2}),
         ("ci_trace", {"job": 1, "grep": ["a"], "match": ["b"]}),
+        ("ci_artifact", {"job": 1, "job_id": 2, "list_paths": True}),
         ("ci_artifact", {"job": 1, "path": "f", "out": "a", "output": "b"}),
+        ("ci_retry", {"job": 1, "job_id": 2}),
+        ("ci_retry", {"pipeline": 1, "pipeline_id": 2}),
+        ("ci_cancel", {"job": 1, "job_id": 2}),
+        ("ci_cancel", {"pipeline": 1, "pipeline_id": 2}),
+        ("ci_play", {"job": 1, "job_id": 2}),
+        ("wait", {"pipeline": 1, "pipeline_id": 2}),
         ("confluence_search", {"text": "a", "query": "b"}),
         ("confluence_publish", {"file": "a.xml", "body_file": "b.xml"}),
         ("confluence_publish", {"file": "a.xml", "message": "m1", "version_message": "m2"}),

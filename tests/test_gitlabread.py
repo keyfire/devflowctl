@@ -728,9 +728,89 @@ def test_ci_artifact_lists_the_paths_inside_the_artifacts():
 
     assert report["ok"] is True
     assert report["paths-total"] == len(ARTIFACT_PATHS)
+    assert report["total-paths"] == len(ARTIFACT_PATHS)
+    assert report["path-prefix"] is None
     assert "testing/all_reports/data/test-cases/8a1f4c2e.json" in report["paths"]
     assert report["paths-truncated"] is False
     assert report["paths-source"]["how"] == "range"
+
+
+def test_ci_artifact_list_paths_filters_by_path_prefix_and_normalizes_slashes(tmp_path):
+    """--path-prefix normalizes slashes and filters case-sensitively before truncation while
+    reporting total-paths from the unfiltered archive.
+    """
+    transport = listing_routes()
+    report = call(
+        gitlabread.ci_artifact,
+        transport,
+        job_id=JOB_WITH_ARTIFACTS["id"],
+        list_paths=True,
+        path_prefix="\\testing\\all_reports\\data\\test-cases\\",
+    )
+    assert report["ok"] is True
+    assert report["path-prefix"] == "testing/all_reports/data/test-cases/"
+    assert report["total-paths"] == len(ARTIFACT_PATHS)
+    assert report["paths-total"] == 2
+    assert report["paths-truncated"] is False
+    assert report["paths"] == [
+        "testing/all_reports/data/test-cases/8a1f4c2e.json",
+        "testing/all_reports/data/test-cases/91bd07aa.json",
+    ]
+
+    # Leading slash is also stripped and matching is case-sensitive like ZIP entries.
+    lead_slash = call(
+        gitlabread.ci_artifact,
+        listing_routes(),
+        job=JOB_WITH_ARTIFACTS["id"],
+        list_paths=True,
+        path_prefix="/reports/",
+    )
+    assert lead_slash["ok"] is True
+    assert lead_slash["path-prefix"] == "reports/"
+    assert lead_slash["paths"] == ["reports/junit.xml"]
+    assert lead_slash["total-paths"] == len(ARTIFACT_PATHS)
+
+    wrong_case = call(
+        gitlabread.ci_artifact,
+        listing_routes(),
+        job=JOB_WITH_ARTIFACTS["id"],
+        list_paths=True,
+        path_prefix="Testing/all_reports/",
+    )
+    assert wrong_case["ok"] is True
+    assert wrong_case["paths"] == []
+    assert wrong_case["paths-total"] == 0
+    assert wrong_case["total-paths"] == len(ARTIFACT_PATHS)
+    assert wrong_case["path-prefix"] == "Testing/all_reports/"
+    assert wrong_case["paths-truncated"] is False
+
+    # Prefix filter applies before PATHS_SHOWN truncation on large archives.
+    large_report = call(
+        gitlabread.ci_artifact,
+        listing_routes(archive=ARTIFACT_MANY),
+        job=JOB_WITH_ARTIFACTS["id"],
+        list_paths=True,
+        path_prefix="testing/all_reports/data/test-cases/089",
+    )
+    assert large_report["ok"] is True
+    assert large_report["total-paths"] == len(ARTIFACT_MANY_PATHS)
+    assert large_report["paths-total"] == 10
+    assert large_report["paths-truncated"] is False
+    assert len(large_report["paths"]) == 10
+    assert all(p.startswith("testing/all_reports/data/test-cases/089") for p in large_report["paths"])
+
+    # Using --path-prefix without --list-paths is refused before any network request.
+    no_calls = RouteTransport()
+    refused = call(
+        gitlabread.ci_artifact,
+        no_calls,
+        job=JOB_WITH_ARTIFACTS["id"],
+        path="reports/junit.xml",
+        path_prefix="reports/",
+        out=str(tmp_path / "junit.xml"),
+    )
+    assert refused["ok"] is False and "--list-paths" in refused["error"]
+    assert no_calls.calls == []
 
 
 def test_the_paths_are_read_from_the_tail_of_the_archive():

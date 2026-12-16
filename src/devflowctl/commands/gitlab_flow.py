@@ -766,6 +766,7 @@ def wait(
     *,
     until="",
     pipeline=None,
+    pipeline_id=None,
     profile="",
     issue="",
     branch="",
@@ -782,10 +783,15 @@ def wait(
     insecure=False,
 ):
     """Command handler: collect parameters and delegate to taskclose."""
+    resolved_pipeline = taskclose._resolve_pipeline_alias(pipeline, pipeline_id)
     profile_start = "." if (not project and gitlab.project_path_from_repo(repo)) else (repo or ".")
     contour = _profile(profile, profile_start)
     runtime.say(f"контур: {contour.name} ({contour.source})")
-    label = f"конвейер {pipeline}" if pipeline is not None and not until else (until or f"конвейер {pipeline}")
+    label = (
+        f"конвейер {resolved_pipeline}"
+        if resolved_pipeline is not None and not until
+        else (until or f"конвейер {resolved_pipeline}")
+    )
     runtime.say(f"ожидание: {label}")
     mcp_budget = taskclose.MCP_SAFE_WAIT_BUDGET if runtime.surface == "mcp" else None
     if mcp_budget is not None and int(pipeline_timeout or 0) > mcp_budget:
@@ -795,7 +801,7 @@ def wait(
         )
     return taskclose.wait(
         until or "",
-        pipeline=pipeline,
+        pipeline=resolved_pipeline,
         profile=contour,
         issue=issue or "",
         branch=branch or "",
@@ -841,8 +847,14 @@ WAIT = Spec(
             type=int,
             help=(
                 "номер конвейера GitLab для ожидания до терминального статуса без MR "
-                "(не сочетается с другим --until)"
+                "(не сочетается с другим --until; принимается и --pipeline-id)"
             ),
+        ),
+        Option(
+            "--pipeline-id",
+            type=int,
+            alias_of="pipeline",
+            help="синоним --pipeline: номер конвейера GitLab",
         ),
         Option("--profile", help=PROFILE_HELP),
         Option(

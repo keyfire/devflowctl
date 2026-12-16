@@ -454,28 +454,43 @@ BUDGET_HELP = (
 
 
 
-def _gitlab_options() -> list:
+def _gitlab_options(*, include_project: bool = True) -> list:
     """Common GitLab read options - same as mr-create (credentials come from the shared
     declaration).
     """
-    return [
-        Option("--profile", help=PROFILE_HELP),
-        Option(
-            "--project",
-            help=(
-                "проект GitLab: номер или \"группа/проект\"; по умолчанию – project из "
-                "профиля, иначе remote рабочего каталога (remote другого сервера – отказ)"
-            ),
-        ),
-        Option("--repo", default=".", help="рабочий каталог – источник проекта и ветки по умолчанию"),
-        *credentials(gitlab=True),
-    ]
+    options = [Option("--profile", help=PROFILE_HELP)]
+    if include_project:
+        options.append(
+            Option(
+                "--project",
+                help=(
+                    "проект GitLab: номер или \"группа/проект\"; по умолчанию – project из "
+                    "профиля, иначе remote рабочего каталога (remote другого сервера – отказ)"
+                ),
+            )
+        )
+    options.append(
+        Option("--repo", default=".", help="рабочий каталог – источник проекта и ветки по умолчанию")
+    )
+    options.extend(credentials(gitlab=True))
+    return options
 
 
-def _pipeline_options() -> list:
+def _pipeline_options(*, positional: bool = False) -> list:
     """Pipeline selection options - shared by ci-jobs and job-name lookups in ci-trace."""
+    pipeline_opt = (
+        Option(
+            "pipeline",
+            type=int,
+            required=False,
+            cli_alias="--pipeline",
+            help="номер пайплайна (принимается позиционно, ключом --pipeline или --pipeline-id)",
+        )
+        if positional
+        else Option("--pipeline", type=int, help="номер пайплайна (принимается и --pipeline-id)")
+    )
     return [
-        Option("--pipeline", type=int, help="номер пайплайна (принимается и --pipeline-id)"),
+        pipeline_opt,
         Option(
             "--pipeline-id",
             type=int,
