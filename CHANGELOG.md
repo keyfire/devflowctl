@@ -7,6 +7,25 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-16 – 0.4.0
+
+### Added
+
+- **Unified `--pipeline-id` and `--job-id` aliases across all CI commands and `wait`.** CLI flags
+  and MCP parameters `pipeline_id` and `job_id` now work everywhere alongside `pipeline` and `job`:
+  in `ci-cancel`, `ci-retry`, `ci-play`, `ci-artifact` and `wait`, matching `ci-jobs` and
+  `ci-trace`. Passing two different values fails before any network call.
+
+- **Prefix filtering in `ci-artifact --list-paths`.** Pass `--path-prefix` in the CLI or
+  `path_prefix` in MCP to narrow large artifact archives before truncation. Backslashes are
+  normalized to `/`, leading slashes are stripped, matching stays case-sensitive like ZIP entries,
+  and the report includes `total-paths` alongside the filtered `paths` and `path-prefix`.
+
+- **Optional positional arguments in `ci-jobs` and `ci-pipelines`.** The CLI now accepts
+  `devflowctl ci-jobs [PIPELINE]` and `devflowctl ci-pipelines [PROJECT]` in addition to named
+  flags. Passing both a positional argument and the corresponding flag fails immediately before any
+  network call, while MCP tool schemas stay unchanged.
+
 ## 2026-12-15 – 0.3.1
 
 ### Fixed
