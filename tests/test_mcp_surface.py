@@ -581,11 +581,11 @@ def test_mcp_exposes_new_aliases_and_rejects_conflicts_before_network(tmp_path):
     tools = {tool.name: tool for tool in _run(server.list_tools())}
 
     assert "issue_comments" in tools
-    assert "comments" in tools["issue_get"].input_schema["properties"]
-    assert "branch" in tools["repo_file"].input_schema["properties"]
-    assert {"branch", "grep", "match"} <= set(tools["repo_tree"].input_schema["properties"])
-    assert "branch" in tools["mr_create"].input_schema["properties"]
-    assert "save" in tools["confluence_get"].input_schema["properties"]
+    assert "comments" in mcp_server.tool_input_schema(tools["issue_get"])["properties"]
+    assert "branch" in mcp_server.tool_input_schema(tools["repo_file"])["properties"]
+    assert {"branch", "grep", "match"} <= set(mcp_server.tool_input_schema(tools["repo_tree"])["properties"])
+    assert "branch" in mcp_server.tool_input_schema(tools["mr_create"])["properties"]
+    assert "save" in mcp_server.tool_input_schema(tools["confluence_get"])["properties"]
 
     err_tree = mcp_server.call_result_dict(
         _run(server.call_tool("repo_tree", {"ref": "main", "branch": "dev"}))
