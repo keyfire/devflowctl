@@ -10,7 +10,10 @@ from uuid import uuid4
 
 from . import jira, jiramarkup, workflow
 from .errors import ConfigError, TransportError
-from .httpjson import read_text, save_text
+from .httpjson import read_text, save_json, save_text
+
+DEFAULT_COMMENTS_LIMIT = 20
+COMMENT_ORDERS = ("asc", "desc")
 
 
 def _key(value, option):
@@ -136,6 +139,86 @@ def _replace_attachments(client, key, body, pairs):
         if sum(item.get("filename") == name for item in attachments) != 1:
             raise ConfigError(f"Jira должна вернуть ровно одно вложение с именем {name}")
     return desired
+
+
+def _comment_entry(item, root: str, key: str) -> dict:
+    return jira.comment_details(item, root, key)
+
+
+def issue_comments(
+    client,
+    issue,
+    *,
+    author="",
+    limit=DEFAULT_COMMENTS_LIMIT,
+    order="asc",
+    body=False,
+    out="",
+):
+    """Read comments of a Jira issue with optional author filter, ordering, and tail/head limit."""
+    key = _key(issue, "--issue")
+    resolved_limit = DEFAULT_COMMENTS_LIMIT if limit is None else int(limit)
+    if resolved_limit < 0:
+        raise ConfigError("значение --limit не может быть отрицательным")
+    resolved_order = str(order or "asc").strip().lower()
+    if resolved_order not in COMMENT_ORDERS:
+        raise ConfigError("допустимый порядок --order: asc или desc")
+
+    raw_comments, reply = jira.comments(client, key)
+    if not reply.ok:
+        return {
+            "ok": False,
+            "issue": key,
+            "http-status": reply.status,
+            "error": _read_error(reply, key, "Комментарии задачи не прочитаны"),
+        }
+
+    root = jira.server_root(client)
+    cards = [_comment_entry(item, root, key) for item in raw_comments]
+    total = len(cards)
+
+    author_text = str(author or "").strip()
+    if author_text:
+        needle = author_text.lower()
+        filtered = [
+            card
+            for card in cards
+            if needle == str(card.get("author") or "").lower()
+            or needle in str(card.get("author-name") or "").lower()
+        ]
+    else:
+        filtered = cards
+    matched = len(filtered)
+
+    if resolved_order == "desc":
+        ordered = list(reversed(filtered))
+        shown_cards = ordered[:resolved_limit] if resolved_limit and len(ordered) > resolved_limit else ordered
+    else:
+        ordered = filtered
+        shown_cards = ordered[-resolved_limit:] if resolved_limit and len(ordered) > resolved_limit else ordered
+
+    omitted = len(ordered) - len(shown_cards)
+    report = {
+        "ok": True,
+        "issue": key,
+        "url": f"{root}/browse/{key}" if root else None,
+        "order": resolved_order,
+        "limit": resolved_limit,
+        "total": total,
+        "matched": matched,
+        "shown": len(shown_cards),
+        "truncated": omitted > 0,
+        "comments": shown_cards,
+    }
+    if author_text:
+        report["author"] = author_text
+    if omitted:
+        report["omitted"] = omitted
+    if body:
+        report["full-body"] = True
+    if out:
+        report["out"] = save_json(out, report)
+    return report
 
 
 def issue_comment_edit(
@@ -309,6 +392,26 @@ def _attach(client, key, filename, content, *, use_fallback):
     )
 
 
+def _link_type_card(item: dict) -> dict:
+    return {name: item.get(name) for name in ("id", "name", "inward", "outward")}
+
+
+def _link_type_label(card: dict) -> str:
+    name = str(card.get("name") or card.get("id") or "?")
+    details = []
+    if card.get("id"):
+        details.append(f"id {card['id']}")
+    outward = str(card.get("outward") or "").strip()
+    inward = str(card.get("inward") or "").strip()
+    if outward and inward and outward != inward:
+        details.append(f'outward: "{outward}", inward: "{inward}"')
+    elif outward:
+        details.append(f'"{outward}"')
+    elif inward:
+        details.append(f'"{inward}"')
+    return f"{name} ({', '.join(details)})" if details else name
+
+
 def _resolve_link_type(client, source, link_type, report):
     types = client.get("issueLinkType")
     if not types.ok or not isinstance(types.data, dict):
@@ -317,14 +420,40 @@ def _resolve_link_type(client, source, link_type, report):
             else _read_error(types, source, "Типы связей не прочитаны")
         )
         return None, {**report, "ok": False, "error": message}
+    all_types = [
+        _link_type_card(item)
+        for item in (types.data.get("issueLinkTypes") or [])
+        if isinstance(item, dict)
+    ]
     found = jira.transitions_named(types.data.get("issueLinkTypes") or [], link_type)
     if len(found) != 1:
-        return None, {
-            **report, "ok": False,
-            "error": f'Укажите однозначный тип связи. Совпадений для "{link_type}" – {len(found)}',
+        matched_cards = [_link_type_card(item) for item in found if isinstance(item, dict)]
+        if len(found) == 0:
+            if all_types:
+                labels = "; ".join(_link_type_label(card) for card in all_types)
+                message = (
+                    f'Тип связи "{link_type}" не найден (совпадений: 0). '
+                    f"Доступные типы связей: {labels}"
+                )
+            else:
+                message = f'Тип связи "{link_type}" не найден (справочник типов связей Jira пуст)'
+        else:
+            labels = "; ".join(_link_type_label(card) for card in matched_cards)
+            message = (
+                f'Укажите однозначный тип связи. Совпадений для "{link_type}" – {len(found)}: '
+                f"{labels}"
+            )
+        error_report = {
+            **report,
+            "ok": False,
+            "error": message,
             "type-ids": [item.get("id") for item in found],
+            "available-types": all_types,
         }
-    kind = {name: found[0].get(name) for name in ("id", "name", "inward", "outward")}
+        if matched_cards:
+            error_report["matched-types"] = matched_cards
+        return None, error_report
+    kind = _link_type_card(found[0])
     if not kind["id"] or not kind["name"]:
         return None, {**report, "ok": False, "error": "В ответе Jira нет номера или имени типа связи"}
     return kind, None

@@ -8560,3 +8560,99 @@ def test_mr_create_auto_cloneless_from_foreign_git_cwd_and_explicit_repo_hint(tm
     mr_dirty_match = next(s for s in dirty["steps"] if s["step"] == "mr")
     assert mr_dirty_match["status"] == "failed"
     assert "рабочее дерево не чисто" in mr_dirty_match["message"]
+
+
+def test_mr_create_branch_alias_and_auto_cloneless_without_target_and_blocked_event(tmp_path, monkeypatch):
+    """mr-create accepts branch as an alias for source, rejects conflicts before I/O, switches
+    to cloneless automatically from a foreign git cwd even without explicit --target (using
+    GitLab default_branch), and prints the stop reason in blocked step events.
+    """
+    foreign = tmp_path / "foreign-no-target"
+    git(tmp_path, "init", "-q", "-b", "main", str(foreign))
+    git(foreign, "remote", "add", "origin", "https://git.example.com/acme/other-project.git")
+    monkeypatch.chdir(foreign)
+
+    untouched = RouteTransport()
+    with pytest.raises(ConfigError) as conflict:
+        taskclose.mr_create(
+            "feat/a",
+            branch="feat/b",
+            profile=CONTOUR,
+            project="acme/web-portal",
+            gitlab_client=gitlab_api(untouched),
+        )
+    assert "source=feat/a" in str(conflict.value) and "branch=feat/b" in str(conflict.value)
+    assert untouched.calls == []
+
+    remote_sha = "d" * 40
+    gl = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Falias", 200, {"name": "feat/alias", "commit": {"id": remote_sha}})
+        .add("GET", "/merge_requests?", 200, [])
+        .add("GET", "/projects/acme%2Fweb-portal", 200, {"default_branch": "develop"})
+    )
+    planned = taskclose.mr_create(
+        branch="feat/alias",
+        profile=CONTOUR,
+        project="acme/web-portal",
+        title="Alias MR",
+        step="mr",
+        gitlab_client=gitlab_api(gl),
+    )
+    assert planned["ok"] is True, planned
+    assert planned["target"] == "develop"
+    assert planned["branch-source"] == "аргумент --branch"
+    mr_step = next(s for s in planned["steps"] if s["step"] == "mr")
+    assert mr_step["status"] == "planned"
+    assert mr_step["branch"]["cloneless"] is True
+
+    # Blocked cloneless step (missing --title) emits the reason right on the step event line.
+    events = []
+    gl_no_title = (
+        RouteTransport()
+        .add("GET", "/repository/branches/feat%2Falias", 200, {"name": "feat/alias", "commit": {"id": remote_sha}})
+        .add("GET", "/merge_requests?", 200, [])
+    )
+    blocked = taskclose.mr_create(
+        branch="feat/alias",
+        profile=CONTOUR,
+        project="acme/web-portal",
+        target="master",
+        step="mr",
+        gitlab_client=gitlab_api(gl_no_title),
+        events=events.append,
+    )
+    assert blocked["ok"] is False
+    assert any("шаг mr: blocked –" in line and "--title" in line for line in events)
+
+
+def test_confluence_get_save_alias_and_conflict(tmp_path):
+    """confluence-get (page_export) accepts save as an alias for out and rejects conflicts before I/O."""
+    dest = tmp_path / "page.xhtml"
+    page_body = {
+        "id": "200156",
+        "title": "Документ",
+        "space": {"key": "DOC"},
+        "version": {"number": 3},
+        "body": {"storage": {"value": "<h1>Заголовок</h1><p>Текст</p>"}},
+        "_links": {"base": "https://wiki.example.com", "webui": "/pages/200156"},
+    }
+    transport = RouteTransport().add("GET", "/rest/api/content/200156", 200, page_body)
+    wiki = JsonApi("https://wiki.example.com/rest/api", transport=transport)
+    report = taskclose.page_export(
+        "200156", profile=CONTOUR, save=str(dest), client=wiki
+    )
+    assert report["ok"] is True
+    assert dest.read_text(encoding="utf-8") == "<h1>Заголовок</h1><p>Текст</p>"
+
+    untouched = RouteTransport()
+    with pytest.raises(ConfigError) as err:
+        taskclose.page_export(
+            "200156",
+            profile=CONTOUR,
+            out=str(tmp_path / "a.xhtml"),
+            save=str(tmp_path / "b.xhtml"),
+            client=JsonApi("https://wiki.example.com/rest/api", transport=untouched),
+        )
+    assert "out=" in str(err.value) and "save=" in str(err.value)
+    assert untouched.calls == []

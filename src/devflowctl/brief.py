@@ -127,6 +127,8 @@ def lines(report, name: str = "") -> list:
         rows = _mr_list(report, name)
     elif name == "issue-search":
         rows = _issue_search(report, name)
+    elif name == "issue-comments":
+        rows = _issue_comments(report, name)
     elif name == "confluence-search":
         rows = _confluence_search(report, name)
     elif name == "mr-discussions":
@@ -566,6 +568,8 @@ def _plain(report: dict, name: str) -> list:
     if isinstance(report.get("editmeta"), list):
         settable = sum(1 for item in report["editmeta"] if isinstance(item, dict) and item.get("settable"))
         rows.append(f"экран редактирования: {len(report['editmeta'])} (записываемых: {settable})")
+    if isinstance(report.get("comments"), list):
+        rows.append(f"комментарии: {len(report['comments'])}")
     if isinstance(report.get("title-change"), dict):
         tc = report["title-change"]
         if tc.get("from") is not None and tc.get("to") is not None:
@@ -1469,6 +1473,45 @@ def _tasks(report: dict, name: str) -> list:
     return rows
 
 
+ISSUE_COMMENT_BODY_LIMIT = 600
+
+
+def _issue_comments(report: dict, name: str) -> list:
+    """Jira issue comments summary: header, comment lines with snippet, and counters."""
+    if not report.get("ok"):
+        return _plain(report, name)
+    head = [name, "ok", str(report.get("issue") or "")]
+    shown = report.get("shown", len(report.get("comments") or ()))
+    total = report.get("total", shown)
+    head.append(f"показано: {shown} из {total}")
+    if report.get("author"):
+        head.append(f"автор: {report['author']}")
+    rows = [" · ".join(part for part in head if part)]
+    comments = report.get("comments") or []
+    if not comments:
+        rows.append("комментариев нет")
+    for item in comments:
+        parts = [f"#{item.get('id') or '?'}"]
+        author = item.get("author") or ""
+        author_name = item.get("author-name") or ""
+        if author and author_name:
+            parts.append(f"{author} ({author_name})")
+        elif author or author_name:
+            parts.append(author or author_name)
+        created = str(item.get("created") or "")
+        if created:
+            parts.append(created[:19].replace("T", " "))
+        rows.append(" · ".join(parts))
+        if item.get("body"):
+            rows.append(INDENT + _short(item["body"], COMMENT_BODY_LIMIT))
+    if report.get("omitted"):
+        rows.append(f"пропущено: {report['omitted']} (всего: {total})")
+    for key, words in (("url", "адрес"), ("out", "полный отчет"), ("report-file", "отчет")):
+        if report.get(key):
+            rows.append(f"{words}: {report[key]}")
+    return rows
+
+
 # -- confluence-comments / confluence-comment-resolve ------------------------------
 
 COMMENT_SELECTION_LIMIT = 120
@@ -2041,6 +2084,12 @@ def issue_answer(report, name: str = "") -> dict:
         answer.pop("custom-fields", None)
         if count:
             answer["custom-fields-count"] = count
+    keep_comment_body = bool(answer.pop("comments-full-body", False))
+    if isinstance(report.get("comments"), list):
+        answer["comments"] = [
+            _issue_comment_short(item, keep_body=keep_comment_body)
+            for item in report["comments"]
+        ]
     return answer
 
 
@@ -2238,6 +2287,48 @@ def tasks_answer(report, name: str = "") -> dict:
     if report.get("status") == "done":
         answer["problems"] = list(report.get("problems") or [])
     answer.update(_kept(report, ("out", "report-file")))
+    return answer
+
+
+def _issue_comment_short(item: dict, *, keep_body: bool = False) -> dict:
+    """Compact Jira comment card for MCP brief responses."""
+    card = {
+        "id": item.get("id"),
+        "author": item.get("author"),
+    }
+    if item.get("author-name"):
+        card["author-name"] = item["author-name"]
+    if item.get("created"):
+        card["created"] = item["created"]
+    if item.get("updated") and item.get("updated") != item.get("created"):
+        card["updated"] = item["updated"]
+    if item.get("visibility"):
+        card["visibility"] = item["visibility"]
+    raw_body = str(item.get("body") or "")
+    if keep_body or len(raw_body) <= ISSUE_COMMENT_BODY_LIMIT:
+        card["body"] = raw_body
+    else:
+        card["body"] = raw_body[: ISSUE_COMMENT_BODY_LIMIT - 3].rstrip() + "..."
+        card["body-truncated"] = True
+        card["body-length"] = len(raw_body)
+    return card
+
+
+def issue_comments_answer(report, name: str = "") -> dict:
+    """Compact response for issue-comments: counters and comment cards with moderated body length."""
+    if not isinstance(report, dict):
+        return report
+    if not report.get("ok"):
+        return dict(report)
+    keep_body = bool(report.get("full-body"))
+    answer = _kept(
+        report,
+        KEEP_ALWAYS
+        + ("issue", "url", "author", "order", "limit", "total", "matched", "shown", "truncated", "omitted", "out", "report-file"),
+    )
+    answer["comments"] = [
+        _issue_comment_short(item, keep_body=keep_body) for item in report.get("comments") or []
+    ]
     return answer
 
 

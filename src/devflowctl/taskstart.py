@@ -1761,7 +1761,7 @@ def _issue_update(
         moved = jira.do_transition(client, issue, transition, fields=moving or None)
         if not moved.ok:
             failed_missing = workflow.failed_transition_missing(
-                moved, transition_screen, status, missing
+                moved, transition_screen, status, missing, client=client, issue=issue,
             )
             if failed_missing:
                 report["transition-required"] = [item["name"] for item in failed_missing]
@@ -2165,6 +2165,7 @@ def issue_get(
     profile=None,
     out: str = "",
     body: bool = False,
+    comments: bool = False,
     custom_fields: bool = False,
     editmeta: bool = False,
     download_attachments: str = "",
@@ -2230,6 +2231,14 @@ def issue_get(
         report["editmeta"] = jira.editmeta_fields(screen)
         if not meta_reply.ok:
             report["editmeta-error"] = f"экран редактирования не прочитан: HTTP {meta_reply.status}"
+    if comments:
+        raw_comments, comments_reply = jira.comments(client, key)
+        report["comments"] = [jira.comment_details(item, root, key) for item in raw_comments]
+        report["comments-total"] = len(report["comments"])
+        if body:
+            report["comments-full-body"] = True
+        if not comments_reply.ok:
+            report["comments-error"] = f"комментарии не прочитаны: HTTP {comments_reply.status}"
     description = (data.get("fields") or {}).get("description") or ""
     report["description-length"] = len(description)
     if out:

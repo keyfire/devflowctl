@@ -395,6 +395,7 @@ def mr_create(
     /,
     *,
     source="",
+    branch="",
     profile="",
     issue="",
     draft=False,
@@ -429,13 +430,16 @@ def mr_create(
     insecure=False,
 ):
     """Command handler: collect parameters and delegate to taskclose."""
+    resolved_source = taskclose._resolve_str_alias(
+        source, branch, primary_name="source", alias_name="branch", label="ветки MR"
+    )
     repo_explicit = bool(repo is not None and str(repo).strip())
     repo_arg = str(repo).strip() if repo_explicit else "."
     contour = _profile(profile, "." if gitlab.project_path_from_repo(repo_arg) else repo_arg)
     taskclose._reject_repo_slug(repo_arg, project)
     runtime.say(f"контур: {contour.name} ({contour.source})")
     runtime.say(
-        (f"MR ветки {source}" if source else f"MR текущей ветки каталога {repo_arg}")
+        (f"MR ветки {resolved_source}" if resolved_source else f"MR текущей ветки каталога {repo_arg}")
         + f": {'выполнение' if apply else 'сухой прогон'}"
     )
     mcp_budget = taskclose.MCP_SAFE_WAIT_BUDGET if runtime.surface == "mcp" else None
@@ -446,6 +450,7 @@ def mr_create(
         )
     report = taskclose.mr_create(
         source or "",
+        branch=branch or "",
         profile=contour,
         issue=issue or "",
         draft=bool(draft),
@@ -502,8 +507,13 @@ MR_CREATE = Spec(
             "--source",
             help=(
                 "ветка, из которой заводится MR (по умолчанию текущая ветка каталога --repo; "
-                "отцепленная голова – отказ)"
+                "отцепленная голова – отказ; принимается и --branch)"
             ),
+        ),
+        Option(
+            "--branch",
+            alias_of="source",
+            help="синоним --source: ветка, из которой заводится MR",
         ),
         Option(
             "--issue",

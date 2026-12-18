@@ -1,5 +1,6 @@
-"""Command declarations for Jira: issue-create, issue-update, issue-get, issue-comment,
-issue-comment-edit, issue-attach, issue-link, issue-unlink, issue-transitions.
+"""Command declarations for Jira: issue-create, issue-update, issue-get, issue-comments,
+issue-comment, issue-comment-edit, issue-attach, issue-link, issue-unlink, issue-transitions,
+issue-search.
 """
 
 from __future__ import annotations
@@ -286,8 +287,8 @@ ISSUE_GET_HELP = (
     "подзадачи, вложения (перечень в карточке и скачивание в каталог ключом --download-attachments), "
     "внешние ссылки (страницы Confluence, MR), заполненные пользовательские поля "
     "(customfield_*) и описание – первые 1000 знаков в ответе, целиком ключом --body, в файл "
-    "UTF-8 ключом --out; с --editmeta – также поля экрана редактирования. Только чтение: в "
-    "Jira ничего не меняется"
+    "UTF-8 ключом --out; с --comments – комментарии задачи, с --editmeta – поля экрана "
+    "редактирования. Только чтение: в Jira ничего не меняется"
 )
 
 
@@ -300,6 +301,7 @@ def issue_get(
     profile="",
     out="",
     body=False,
+    comments=False,
     custom_fields=False,
     editmeta=False,
     download_attachments="",
@@ -320,6 +322,7 @@ def issue_get(
         profile=contour,
         out=out or "",
         body=bool(body),
+        comments=bool(comments),
         custom_fields=bool(custom_fields),
         editmeta=bool(editmeta),
         download_attachments=download_attachments or "",
@@ -357,6 +360,14 @@ ISSUE_GET = Spec(
             cli_help="записать описание задачи в файл UTF-8 как есть; отчёт – ключом --report",
         ),
         Option("--body", type=bool, help="отдать описание целиком, а не первые 1000 знаков"),
+        Option(
+            "--comments",
+            type=bool,
+            help=(
+                "включить комментарии задачи (GET /issue/{key}/comment; в кратком ответе MCP "
+                "длинные тексты сокращаются, целиком – вместе с --body)"
+            ),
+        ),
         Option(
             "--custom-fields",
             type=bool,
@@ -721,6 +732,108 @@ ISSUE_SEARCH = Spec(
         Option(
             "--fields",
             help=f"список полей Jira через запятую (по умолчанию {jira.SEARCH_FIELDS})",
+        ),
+        Option("--profile", help=PROFILE_HELP),
+        *credentials(jira=True),
+    ],
+)
+
+
+ISSUE_COMMENTS_HELP = (
+    "прочитать комментарии задачи Jira (GET /rest/api/2/issue/{key}/comment): возвращает общее "
+    "число (total), число показанных (shown) и карточки комментариев (id, автор, даты, текст) "
+    "с отбором по автору, порядком asc/desc и ограничением числа. Только чтение"
+)
+ISSUE_COMMENTS_NOTE = (
+    "Через инструмент MCP ответ краткий: счетчики и карточки комментариев с умеренным "
+    "сокращением длинных текстов; тексты целиком – параметр body или full (или файл out)"
+)
+
+
+def issue_comments(
+    runtime,
+    /,
+    *,
+    issue="",
+    key="",
+    author="",
+    limit=issueops.DEFAULT_COMMENTS_LIMIT,
+    order="asc",
+    body=False,
+    out="",
+    profile="",
+    jira_base="",
+    user="",
+    password_env="",
+    verify_tls=False,
+    insecure=False,
+):
+    """Handler for reading Jira issue comments."""
+    resolved = issueops.resolve_issue_key(issue, key, "--issue")
+    contour = _profile(profile)
+    runtime.say(f"Jira GET {resolved}/comment (контур {contour.name})")
+    client = _issue_client(
+        runtime,
+        profile=profile,
+        jira_base=jira_base,
+        user=user,
+        password_env=password_env,
+        verify_tls=verify_tls,
+        insecure=insecure,
+    )
+    return issueops.issue_comments(
+        client,
+        resolved,
+        author=author or "",
+        limit=issueops.DEFAULT_COMMENTS_LIMIT if limit is None else int(limit),
+        order=order or "asc",
+        body=bool(body),
+        out=out or "",
+    )
+
+
+ISSUE_COMMENTS = Spec(
+    name="issue-comments",
+    help=ISSUE_COMMENTS_HELP,
+    handler=issue_comments,
+    compact=brief.issue_comments_answer,
+    compact_note=ISSUE_COMMENTS_NOTE,
+    arguments=[
+        Option(
+            "issue",
+            help="ключ задачи Jira, например WEB-236 (принимается и ключом --issue или --key)",
+            required=True,
+            cli_alias="--issue",
+        ),
+        Option(
+            "--key",
+            help="синоним issue: ключ задачи Jira, например WEB-236",
+            alias_of="issue",
+        ),
+        Option("--author", help="фильтр по логину или отображаемому имени автора комментария"),
+        Option(
+            "--limit",
+            type=int,
+            default=issueops.DEFAULT_COMMENTS_LIMIT,
+            help=(
+                "сколько последних комментариев вернуть "
+                f"(0 – все; по умолчанию {issueops.DEFAULT_COMMENTS_LIMIT})"
+            ),
+        ),
+        Option(
+            "--order",
+            default="asc",
+            choices=issueops.COMMENT_ORDERS,
+            help="порядок вывода: asc (старые -> новые, срез с конца) или desc (сначала новые)",
+        ),
+        Option(
+            "--body",
+            type=bool,
+            help="отдать тексты комментариев целиком без сокращения в кратком ответе MCP",
+        ),
+        Option(
+            "--out",
+            help="записать полный отчет с комментариями в файл UTF-8 JSON",
         ),
         Option("--profile", help=PROFILE_HELP),
         *credentials(jira=True),

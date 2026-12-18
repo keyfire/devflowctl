@@ -202,6 +202,7 @@ def confluence_get(
     page_id="",
     profile="",
     out="",
+    save="",
     body=False,
     format="",  # noqa: A002 - argument name is user-facing (--format)
     version=None,
@@ -216,12 +217,15 @@ def confluence_get(
 ):
     """Handler for the page export command."""
     resolved = taskclose._resolve_page_id(page, page_id, label="страницы Confluence")
+    resolved_out = taskclose._resolve_str_alias(
+        out, save, primary_name="out", alias_name="save", label="пути сохранения"
+    )
     contour = _profile(profile)
     runtime.say(f"Confluence GET {resolved} (контур {contour.name})")
     return taskclose.page_export(
         resolved,
         profile=contour,
-        out=out or "",
+        out=resolved_out,
         body=bool(body),
         format=format or "",
         version=version,
@@ -283,8 +287,13 @@ CONFLUENCE_GET = Spec(
         ),
         Option(
             "--out",
-            help="записать содержимое страницы или diff в файл UTF-8",
-            cli_help="записать содержимое страницы или diff в файл UTF-8; отчёт – ключом --report",
+            help="записать содержимое страницы или diff в файл UTF-8 (принимается и --save)",
+            cli_help="записать содержимое страницы или diff в файл UTF-8 (принимается и --save); отчёт – ключом --report",
+        ),
+        Option(
+            "--save",
+            alias_of="out",
+            help="синоним --out: записать содержимое страницы или diff в файл UTF-8",
         ),
         Option("--body", type=bool, help="печатать содержимое (storage/text/markdown/body.view) или diff целиком без обрезки"),
         *credentials(confluence=True),

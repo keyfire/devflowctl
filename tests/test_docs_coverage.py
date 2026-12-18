@@ -93,8 +93,8 @@ def test_documentation_covers_everything(guard):
 def test_every_tool_and_command_is_found_in_sources(guard):
     tools = guard.registered_tools()
     cmds = guard.cli_commands()
-    assert len(tools) == 52
-    assert len(cmds) == 55
+    assert len(tools) == 53
+    assert len(cmds) == 56
     assert "task_close" in tools and "doc_cp" in tools
     assert "profile" in cmds and "plugins" in cmds and "mcp" in cmds
 

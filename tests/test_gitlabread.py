@@ -1871,3 +1871,92 @@ def test_ci_registry_cli_brief_and_json(monkeypatch, capsys):
     assert cli.main(["--quiet", "--json", "ci-registry", "--repository-id", "11", "--name", "play"]) == 1
     err = json.loads(capsys.readouterr().err)
     assert err["ok"] is False and "--name" in err["error"]
+
+
+def test_repo_file_and_tree_branch_alias_and_conflict_before_network():
+    """repo-file and repo-tree accept branch as an alias for ref and reject conflicts before I/O."""
+    file_transport = RouteTransport().add("GET", "/repository/files/readme.md/raw", 200, b"hello\n")
+    rep_file = call(gitlabread.repo_file, file_transport, path="readme.md", branch="dev")
+    assert rep_file["ok"] is True and rep_file["ref"] == "dev"
+    assert "ref=dev" in file_transport.calls[0]["url"]
+
+    tree_transport = RouteTransport().add("GET", "/repository/tree", 200, TREE_PAGE_1)
+    rep_tree = call(gitlabread.repo_tree, tree_transport, branch="dev")
+    assert rep_tree["ok"] is True and rep_tree["ref"] == "dev"
+    assert "ref=dev" in tree_transport.calls[0]["url"]
+
+    untouched = RouteTransport()
+    with pytest.raises(ConfigError) as err_file:
+        call(gitlabread.repo_file, untouched, path="readme.md", ref="main", branch="dev")
+    assert "ref=main" in str(err_file.value) and "branch=dev" in str(err_file.value)
+    assert untouched.calls == []
+
+    with pytest.raises(ConfigError) as err_tree:
+        call(gitlabread.repo_tree, untouched, ref="main", branch="dev")
+    assert "ref=main" in str(err_tree.value) and "branch=dev" in str(err_tree.value)
+    assert untouched.calls == []
+
+
+def test_repo_tree_grep_filters_before_truncation_and_validates_before_network():
+    """repo-tree --grep / --match filters entries case-insensitively by path/name before
+    max_entries truncation, returning total-entries, and rejects conflicts or bad regex upfront.
+    """
+    page1 = [
+        {"path": f"src/mod{i}.py", "type": "blob", "name": f"mod{i}.py"} for i in range(10)
+    ] + [{"path": "docs/Guide.MD", "type": "blob", "name": "Guide.MD"}]
+    page2 = [
+        {"path": "src/services/AuthHandler.py", "type": "blob", "name": "AuthHandler.py"},
+        {"path": "tests/test_auth.py", "type": "blob", "name": "test_auth.py"},
+    ]
+    transport = RouteTransport().sequence(
+        "GET", "/repository/tree",
+        [(200, page1, {"X-Next-Page": "2"}), (200, page2, {"X-Next-Page": ""})],
+    )
+    report = call(
+        gitlabread.repo_tree,
+        transport,
+        ref="main",
+        recursive=True,
+        grep="auth",
+        max_entries=2,
+    )
+    assert report["ok"] is True and report["complete"] is True
+    assert report["total-entries"] == 13
+    assert report["count"] == 2
+    assert report["grep"] == "auth"
+    assert [e["path"] for e in report["entries"]] == [
+        "src/services/AuthHandler.py",
+        "tests/test_auth.py",
+    ]
+
+    # Truncation applies to filtered entries when filtered count exceeds max_entries.
+    transport_cap = RouteTransport().sequence(
+        "GET", "/repository/tree",
+        [(200, page1, {"X-Next-Page": "2"}), (200, page2, {"X-Next-Page": ""})],
+    )
+    capped = call(
+        gitlabread.repo_tree,
+        transport_cap,
+        ref="main",
+        recursive=True,
+        match=r"\.py$",
+        max_entries=3,
+    )
+    assert capped["ok"] is True and capped["complete"] is False
+    assert capped["truncated-reason"] == "entries"
+    assert capped["total-entries"] == 13
+    assert capped["count"] == 3
+
+    # Zero matches against non-empty tree produces a filter-specific note.
+    transport_none = RouteTransport().add("GET", "/repository/tree", 200, page1)
+    none_found = call(gitlabread.repo_tree, transport_none, ref="main", grep="zzz_missing")
+    assert none_found["ok"] is True and none_found["count"] == 0 and none_found["total-entries"] == 11
+    assert "--grep" in none_found["note"]
+
+    # Conflict between grep and match or invalid regex fails before any network call.
+    untouched = RouteTransport()
+    with pytest.raises(ConfigError):
+        call(gitlabread.repo_tree, untouched, ref="main", grep="foo", match="bar")
+    with pytest.raises(ConfigError):
+        call(gitlabread.repo_tree, untouched, ref="main", grep="[unclosed")
+    assert untouched.calls == []

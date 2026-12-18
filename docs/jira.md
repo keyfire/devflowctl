@@ -12,15 +12,16 @@ devflowctl communicates with **Jira Server / Data Center REST API v2** (`/rest/a
 
 | Command | Purpose |
 |---|---|
-| `issue-get` | Read an issue card: status, assignee, links, subtasks, attachments (and `--download-attachments`), remote Confluence/GitLab links, custom fields, edit screen (`--editmeta`) and description. |
+| `issue-get` | Read an issue card: status, assignee, links, subtasks, comments (`--comments`), attachments (and `--download-attachments`), remote Confluence/GitLab links, custom fields, edit screen (`--editmeta`) and description. |
 | `issue-search` | Search Jira issues by JQL query (`--jql`, `--limit`, `--start`, `--fields`). |
 | `issue-create` | Create an issue: resolve issue type by name, fill role-mapped fields (`--stage`, `--document`, `--estimate`) and arbitrary `--field "Name=Value"` screen fields, normalize Markdown description and assign the issue. |
 | `issue-update` | Update summary, description, assignee (`--assignee` or `--unassign`) or screen fields, or walk the configured status transition route (`--status`, `--transition`, `--resolution`). |
 | `issue-transitions` | List currently available transitions from the server together with required transition-screen fields and allowed values. |
 | `issue-comment` | Post a comment from `--body` or `--body-file`, skipping duplicates when an identical comment is already the latest entry and verifying rendered HTML. |
+| `issue-comments` | Read issue comments (`--author`, `--limit`, `--order asc\|desc`, `--body`, `--out`) with automatic pagination and compact MCP output. |
 | `issue-comment-edit` | Read or update an existing comment by `--comment-id` with author ownership check and optional `--base-text` optimistic lock. |
 | `issue-attach` | Upload a file attachment to an issue (`--file`) and verify its presence and byte size on readback. |
-| `issue-link` | Create a typed link between two issues (`--from`, `--to`, `--type`). |
+| `issue-link` | Create a typed link between two issues (`--from`, `--to`, `--type`), listing available Jira link types on unknown or ambiguous names. |
 | `issue-unlink` | Remove a link between two issues (`--from`, `--to`, optional `--type`). |
 
 ## Role-mapped fields and screen discovery

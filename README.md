@@ -26,7 +26,7 @@ Development notes and updates (in Russian): the [1C × AI: engineering workshop]
 - **GitLab merge requests and task closure**: `mr-create` and `task-close` check branch synchronization with the target branch, block stray foreign issue keys unless `--allow-keys` is given, evaluate `.gitlab-ci.yml` rules locally before waiting on a pipeline that will never appear, verify merge completion via `git merge-base --is-ancestor`, and advance the Jira issue to its target status.
 - **CI and repository inspection**: list pipelines, jobs, package and container registry artifacts, inspect job logs (`ci-trace`) with error extraction, regex filtering and section timings, download job artifacts, and read repository files or trees without a local clone.
 - **Confluence pages and project documents**: export and publish Confluence Storage XHTML or edit structured documents section by section in Markdown (`doc-pull`, `confluence-publish --section --from-md`, `doc-journal`, `doc-cp`, `doc-check`) while preserving `ac:task-id`, `ac:macro-id`, inline comments and sibling sections byte-for-byte.
-- **MCP server**: `devflowctl mcp` exposes 52 tools over stdio with compact token-efficient responses by default (`full=true` returns the full JSON report) and strict parameter validation with typo suggestions.
+- **MCP server**: `devflowctl mcp` exposes 53 tools over stdio with compact token-efficient responses by default (`full=true` returns the full JSON report) and strict parameter validation with typo suggestions.
 - **Plugins**: external Python packages register internal profiles (`devflowctl.profiles`) and extra CLI/MCP commands (`devflowctl.commands`) via `importlib.metadata` entry points without modifying the public core.
 
 <!-- features:end -->
@@ -225,6 +225,7 @@ Pass `--profile <name-or-path>` to `devflowctl mcp` to pin a default profile for
 | `issue_get` | Read a Jira issue card: status, links, subtasks, attachments, remote links, custom fields, edit screen and description. |
 | `issue_search` | Search Jira issues by JQL query with field selection and pagination. |
 | `issue_comment` | Post a Jira comment with duplicate protection and rendered HTML verification. |
+| `issue_comments` | Read comments of a Jira issue with author filter, ordering and limit. |
 | `issue_comment_edit` | Read or update an existing Jira comment with author and `--base-text` checks. |
 | `issue_attach` | Upload a file attachment to a Jira issue and verify its size on readback. |
 | `issue_link` | Create a typed link between two Jira issues. |

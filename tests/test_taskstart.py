@@ -3413,3 +3413,130 @@ def test_issue_create_dry_run_and_http_400_include_allowed_values_preview():
         "name": "Затронуты версии",
         "allowed": ["1.1.55", "1.1.56", "1.1.57"],
     }
+
+
+def test_issue_get_comments_option_and_compact_truncation():
+    """issue-get --comments fetches paginated comments, truncates long bodies in compact MCP
+    output unless --body is set, and reports comment fetch errors non-fatally.
+    """
+    long_body = "строка комментария\n" * 60
+    comments_p1 = {
+        "total": 2,
+        "comments": [
+            {
+                "id": "501",
+                "author": {"name": "alice", "displayName": "Алиса"},
+                "created": "2026-12-01T10:00:00.000+0300",
+                "updated": "2026-12-01T10:00:00.000+0300",
+                "body": long_body,
+            }
+        ],
+    }
+    comments_p2 = {
+        "total": 2,
+        "comments": [
+            {
+                "id": "502",
+                "author": {"name": "bob", "displayName": "Боб"},
+                "created": "2026-12-02T11:00:00.000+0300",
+                "updated": "2026-12-02T11:05:00.000+0300",
+                "body": "Принято",
+            }
+        ],
+    }
+    transport = (
+        RouteTransport()
+        .add("GET", "/rest/api/2/issue/WEB-35/remotelink", 200, [])
+        .sequence("GET", "/rest/api/2/issue/WEB-35/comment", [(200, comments_p1), (200, comments_p2)])
+        .add("GET", "/rest/api/2/issue/WEB-35", 200, ISSUE_NEW)
+    )
+    report = taskstart.issue_get("WEB-35", profile=FULL_CONTOUR, comments=True, client=jira_api(transport))
+    assert report["ok"] is True
+    assert report["comments-total"] == 2
+    assert [item["id"] for item in report["comments"]] == ["501", "502"]
+    assert report["comments"][0]["body"] == long_body
+
+    from devflowctl import brief
+
+    compact = brief.issue_answer(report, "issue-get")
+    assert compact["comments"][0]["body-truncated"] is True
+    assert len(compact["comments"][0]["body"]) <= brief.ISSUE_COMMENT_BODY_LIMIT
+    assert "comments-full-body" not in compact
+
+    transport_body = (
+        RouteTransport()
+        .add("GET", "/rest/api/2/issue/WEB-35/remotelink", 200, [])
+        .sequence("GET", "/rest/api/2/issue/WEB-35/comment", [(200, comments_p1), (200, comments_p2)])
+        .add("GET", "/rest/api/2/issue/WEB-35", 200, ISSUE_NEW)
+    )
+    report_body = taskstart.issue_get(
+        "WEB-35", profile=FULL_CONTOUR, comments=True, body=True, client=jira_api(transport_body)
+    )
+    compact_body = brief.issue_answer(report_body, "issue-get")
+    assert compact_body["comments"][0]["body"] == long_body
+    assert "body-truncated" not in compact_body["comments"][0]
+    assert "комментарии: 2" in brief.text(report, "issue-get")
+
+    transport_err = (
+        RouteTransport()
+        .add("GET", "/rest/api/2/issue/WEB-35/remotelink", 200, [])
+        .add("GET", "/rest/api/2/issue/WEB-35/comment", 403, {"errorMessages": ["Forbidden"]})
+        .add("GET", "/rest/api/2/issue/WEB-35", 200, ISSUE_NEW)
+    )
+    report_err = taskstart.issue_get("WEB-35", profile=FULL_CONTOUR, comments=True, client=jira_api(transport_err))
+    assert report_err["ok"] is True
+    assert report_err["comments"] == []
+    assert "HTTP 403" in report_err["comments-error"]
+
+
+def test_update_failed_transition_resolves_offscreen_field_via_editmeta_and_fields():
+    """When Jira HTTP 400 reports a required field absent from the transition screen,
+    issue-update resolves its human-readable name, allowed values, and edit hint via editmeta
+    (or /field fallback).
+    """
+    screen = {
+        "transitions": [{
+            "id": "121", "name": "На аудит", "to": {"name": "Аудит", "id": "10102"},
+            "fields": {},
+        }]
+    }
+    editmeta = {
+        "fields": {
+            "customfield_10900": {
+                "name": "Порядок выкладки",
+                "operations": ["set"],
+                "allowedValues": [
+                    {"id": "11002", "value": "Не требуется"},
+                    {"id": "11000", "value": "Сразу после обновления"},
+                ],
+            }
+        }
+    }
+    denial = {
+        "errorMessages": [],
+        "errors": {
+            "customfield_10900": "Обязательно заполнить",
+            "customfield_19999": "Требуется поле",
+        },
+    }
+    transport = (
+        _update_routes(ISSUE_NEW, editmeta=editmeta, transitions=screen)
+        .add("POST", "issue/WEB-35/transitions", 400, denial)
+        .add("GET", "/rest/api/2/field", 200, [{"id": "customfield_19999", "name": "Связанный релиз"}])
+    )
+
+    report = taskstart.issue_update(
+        "WEB-35", profile=FULL_CONTOUR, status="Аудит", apply=True, client=jira_api(transport)
+    )
+
+    assert report["ok"] is False
+    assert report["transition-required"] == ["Порядок выкладки", "Связанный релиз"]
+    by_id = {item["id"]: item for item in report["missing-fields"]}
+    assert by_id["customfield_10900"]["name"] == "Порядок выкладки"
+    assert by_id["customfield_10900"]["on-screen"] is False
+    assert "11002 Не требуется" in by_id["customfield_10900"]["allowed"]
+    assert '--fields "Порядок выкладки=<значение>" --apply' in by_id["customfield_10900"]["reason"]
+    assert by_id["customfield_19999"]["name"] == "Связанный релиз"
+    assert by_id["customfield_19999"]["on-screen"] is False
+    assert "Порядок выкладки" in report["error"] and "Связанный релиз" in report["error"]
+    assert "11002 Не требуется" in report["error"]

@@ -502,12 +502,29 @@ def assign(client, key: str, login: str | None):
 
 
 def comments(client, key: str):
-    """Issue comments as (list, response). Jira Server returns all comments in one response, oldest
-    first.
+    """Issue comments as (list, response), oldest first.
+
+    Jira Server typically returns all comments in a single response; when `total` exceeds
+    the returned page size (e.g. Jira Cloud or paginated endpoints), follow `startAt` until
+    all pages are collected.
     """
     reply = client.get(f"issue/{key}/comment")
     data = reply.data if reply.ok and isinstance(reply.data, dict) else {}
-    return list(data.get("comments") or []), reply
+    collected = list(data.get("comments") or [])
+    total = data.get("total")
+    while reply.ok and isinstance(total, int) and len(collected) < total:
+        page_reply = client.get(f"issue/{key}/comment", params={"startAt": len(collected)})
+        if not page_reply.ok or not isinstance(page_reply.data, dict):
+            return collected, page_reply
+        batch = list(page_reply.data.get("comments") or [])
+        if not batch:
+            break
+        collected.extend(batch)
+        reply = page_reply
+        page_total = page_reply.data.get("total")
+        if isinstance(page_total, int):
+            total = page_total
+    return collected, reply
 
 
 def add_comment(client, key: str, body: str):
@@ -589,6 +606,22 @@ def comment_card(item, root: str, key: str) -> dict:
             else None
         ),
     }
+
+
+def comment_details(item, root: str, key: str) -> dict:
+    """Comment card with display name, updated timestamp, normalized body, and visibility."""
+    item = item or {}
+    author = item.get("author") or {}
+    body = str(item.get("body") or "").replace("\r\n", "\n").replace("\r", "\n")
+    entry = {
+        **comment_card(item, root, key),
+        "author-name": author.get("displayName") or None,
+        "updated": item.get("updated"),
+        "body": body,
+    }
+    if item.get("visibility"):
+        entry["visibility"] = item["visibility"]
+    return entry
 
 
 def assignee_login(data) -> str:

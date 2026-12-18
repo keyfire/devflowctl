@@ -1399,6 +1399,7 @@ def repo_file(
     *,
     profile=None,
     ref: str = "",
+    branch: str = "",
     path: str = "",
     out: str = "",
     max_chars=DEFAULT_MAX_CHARS,
@@ -1413,6 +1414,7 @@ def repo_file(
 ) -> dict:
     """Fetch a file from a branch without cloning: byte-for-byte to --out or as text in the report.
     """
+    ref = _resolve_str_alias(ref, branch, "ref", "branch", "ветки или ревизии")
     reader = _reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
         token_env=token_env, verify_tls=verify_tls, timeout=timeout, log=log,
@@ -1463,7 +1465,10 @@ def repo_tree(
     *,
     profile=None,
     ref: str = "",
+    branch: str = "",
     path: str = "",
+    grep=(),
+    match=(),
     recursive: bool = False,
     max_pages: int = 0,
     max_entries: int = 0,
@@ -1479,6 +1484,16 @@ def repo_tree(
     clock=time.monotonic,
 ) -> dict:
     """List a branch tree without cloning, paginated with safety limits for --recursive."""
+    ref = _resolve_str_alias(ref, branch, "ref", "branch", "ветки или ревизии")
+    patterns = _resolve_pattern_alias(grep, match)
+    compiled = []
+    for pattern in patterns:
+        try:
+            compiled.append(re.compile(pattern, re.IGNORECASE))
+        except re.error as error:
+            raise ConfigError(
+                f"некорректное регулярное выражение в --grep ({pattern!r}): {error}"
+            ) from error
     reader = _reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
         token_env=token_env, verify_tls=verify_tls, timeout=timeout, log=log,
@@ -1504,26 +1519,56 @@ def repo_tree(
     reason = {}
     items, reply, complete = gitlab.repository_tree(
         reader.client, reader.project, ref, folder, is_recursive,
-        limit=pages_limit, max_entries=entries_limit, deadline=deadline, clock=clock, reason=reason,
+        limit=pages_limit,
+        max_entries=0 if compiled else entries_limit,
+        deadline=deadline,
+        clock=clock,
+        reason=reason,
     )
     facts = {"ref": ref, "ref-source": ref_source, "path": folder, "recursive": is_recursive}
     if not reply.ok or not isinstance(reply.data, list):
         return reader.refuse(
             gitlab.explain(reply, f"дерево {folder or '/'} в {ref}"), **facts, **reply.brief()
         )
-    entries = [
+    all_entries = [
         {"path": item.get("path"), "type": item.get("type"), "name": item.get("name")}
         for item in items
     ]
-    report = reader.report(**facts, count=len(entries), complete=complete, entries=entries)
+    total_entries = len(all_entries)
+    if compiled:
+        entries = [
+            entry
+            for entry in all_entries
+            if any(
+                pat.search(str(entry.get("path") or ""))
+                or pat.search(str(entry.get("name") or ""))
+                for pat in compiled
+            )
+        ]
+        if entries_limit and len(entries) > entries_limit:
+            entries = entries[:entries_limit]
+            complete = False
+            reason["truncated"] = "entries"
+    else:
+        entries = all_entries
+    extra = {"total-entries": total_entries}
+    if patterns:
+        extra["grep"] = patterns[0] if len(patterns) == 1 else list(patterns)
+    report = reader.report(**facts, count=len(entries), **extra, complete=complete, entries=entries)
     if not entries:
-        report["note"] = f"каталог {folder or '/'} в {ref} пуст либо такого пути нет"
+        if compiled and total_entries:
+            report["note"] = (
+                f"по фильтру --grep ничего не найдено среди {total_entries} записей "
+                f"каталога {folder or '/'} в {ref}"
+            )
+        else:
+            report["note"] = f"каталог {folder or '/'} в {ref} пуст либо такого пути нет"
     if not complete:
         why = reason.get("truncated") or "pages"
         report["truncated-reason"] = why
         if why == "timeout":
             report["note"] = (
-                f"обход дерева остановлен по таймауту ({budget:.0f} с, прочитано {len(entries)}): "
+                f"обход дерева остановлен по таймауту ({budget:.0f} с, прочитано {total_entries}): "
                 "сузьте --path либо поднимите --max-seconds"
             )
         elif why == "entries":

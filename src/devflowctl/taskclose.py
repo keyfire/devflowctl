@@ -656,6 +656,7 @@ class Closing:
         merge_key: str = "",
         no_pipeline_ok: bool = False,
         allow_cloneless: bool = False,
+        allow_auto_cloneless: bool = False,
         command: str = "",
         command_keys: dict | None = None,
         branch_source: str = "",
@@ -680,22 +681,22 @@ class Closing:
             else bool(repo_explicit)
         )
         self.allow_cloneless = bool(allow_cloneless)
+        self.allow_auto_cloneless = bool(allow_auto_cloneless)
         self.project = str(project or self.settings.gitlab_project or "")
         self.project_source = "аргумент --project" if project else "профиль контура"
         self._repo_mismatch_checked = False
         self._repo_mismatch_value = ""
         self.cloneless = False
         self.cloneless_reason = ""
-        if self.allow_cloneless:
-            if not vcs.is_repo(self.repo) and Path(self.repo).is_dir():
+        if self.allow_cloneless and not vcs.is_repo(self.repo) and Path(self.repo).is_dir():
+            self.cloneless = True
+        elif (self.allow_cloneless or self.allow_auto_cloneless) and not self.repo_explicit:
+            mismatch = self._repo_project_mismatch()
+            if mismatch:
                 self.cloneless = True
-            elif not self.repo_explicit:
-                mismatch = self._repo_project_mismatch()
-                if mismatch:
-                    self.cloneless = True
-                    self.cloneless_reason = (
-                        f"{mismatch} – включён режим без локального клона"
-                    )
+                self.cloneless_reason = (
+                    f"{mismatch} – включён режим без локального клона"
+                )
         self.branch, self.branch_source = self._resolve_branch(branch)
         # For `mr-create`, the source branch comes from `--source` or the working directory; the
         # caller knows its origin directly without parsing another command's `--branch` flag.
@@ -1268,14 +1269,17 @@ class Closing:
 
         if not mr and not state["local-sha"] and not state["remote-sha"]:
             if state.get("cloneless"):
-                absence = f"ветка {self.branch} не найдена в удалённом GitLab проекта {self.project}"
+                absence = (
+                    f"ветка {self.branch} не найдена в удалённом GitLab проекта {self.project} "
+                    "(проверьте имя ветки и что она запушена)"
+                )
             else:
                 absence = vcs.branch_absence_reason(state)
                 mismatch = self._repo_project_mismatch()
                 if mismatch:
                     absence += (
                         f"; {mismatch} – укажите каталог проекта {self.project} "
-                        "в --repo либо не передавайте --repo при явных --project, --source и --target"
+                        "в --repo либо не передавайте --repo при явных --project и --source"
                     )
             return {
                 **result,
@@ -5796,10 +5800,16 @@ def _step_event_line(name: str, outcome: dict) -> str:
     """Short progress line emitted when a step finishes.
 
     For the mr step (ok/done), prints the MR ID, URL, and short head SHA immediately to
-    stderr/logs before waiting on a long pipeline.
+    stderr/logs before waiting on a long pipeline. For blocked steps, includes a concise
+    reason so stderr explains the stop immediately.
     """
     status = outcome.get("status")
     base = f"шаг {name}: {status}"
+    if status == "blocked" and outcome.get("message"):
+        msg = " ".join(str(outcome["message"]).split())
+        if len(msg) > 220:
+            msg = msg[:217].rstrip() + "..."
+        return f"{base} – {msg}"
     if name != "mr" or status not in ("ok", "done"):
         return base
     card = outcome.get("merge-request") or {}
@@ -6390,8 +6400,9 @@ def target_push(
 
 
 def mr_create(
-    source: str,
+    source: str = "",
     *,
+    branch: str = "",
     profile=None,
     issue: str = "",
     draft: bool = False,
@@ -6452,12 +6463,16 @@ def mr_create(
     rules (`include: local`, `cirules`) match changed files with an MR-pipeline job,
     in which case `pipeline` times out after `NO_PIPELINE_GRACE` seconds.
     """
+    raw_source = (source or "").strip()
+    raw_branch = (branch or "").strip()
+    source = _resolve_str_alias(
+        raw_source, raw_branch, primary_name="source", alias_name="branch", label="ветки MR"
+    )
     _reject_repo_slug(repo, project)
-    source = (source or "").strip()
     explicit_source = bool(source)
     explicit_project = bool(str(project or "").strip())
     explicit_target = bool((target or "").strip())
-    source_note = "аргумент --source"
+    source_note = "аргумент --branch" if (raw_branch and not raw_source) else "аргумент --source"
     if not source:
         source, source_note = _current_source(repo)
         if log:
@@ -6524,6 +6539,7 @@ def mr_create(
         merge_key="--merge",
         no_pipeline_ok=no_pipeline_ok,
         allow_cloneless=bool(explicit_source and explicit_project and explicit_target),
+        allow_auto_cloneless=bool(explicit_source and explicit_project),
         branch_source=source_note,
         command=rerun_command(
             "mr-create",
@@ -6675,6 +6691,7 @@ def page_export(
     page: str = "",
     profile=None,
     out: str = "",
+    save: str = "",
     base: str = "",
     user: str = "",
     password_env: str = "",
@@ -6692,6 +6709,9 @@ def page_export(
     two versions.
     """
     page_id = _resolve_page_id(page, page_id, label="страницы Confluence")
+    out = _resolve_str_alias(
+        out, save, primary_name="out", alias_name="save", label="пути сохранения"
+    )
     norm_fmt = _normalize_page_format(format)
     target_ver = _positive_version(version, "номер версии (--version)")
     base_ver = _positive_version(diff_version, "номер базовой версии (--diff-version)")

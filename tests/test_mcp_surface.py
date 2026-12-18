@@ -570,3 +570,39 @@ def test_mcp_mr_create_auto_cloneless_from_foreign_git_cwd_vs_explicit_repo(tmp_
     assert mr_blocked["status"] == "blocked"
     assert "acme/other" in mr_blocked["message"]
     assert "acme/web-portal" in mr_blocked["message"]
+
+
+def test_mcp_exposes_new_aliases_and_rejects_conflicts_before_network(tmp_path):
+    """MCP schemas expose issue_comments, issue_get.comments, repo_file/repo_tree branch+grep,
+    mr_create.branch and confluence_get.save, returning structured errors on conflict before I/O.
+    """
+    prof = _write_profile(tmp_path)
+    server = mcp_server.create_server(default_profile=str(prof))
+    tools = {tool.name: tool for tool in _run(server.list_tools())}
+
+    assert "issue_comments" in tools
+    assert "comments" in tools["issue_get"].input_schema["properties"]
+    assert "branch" in tools["repo_file"].input_schema["properties"]
+    assert {"branch", "grep", "match"} <= set(tools["repo_tree"].input_schema["properties"])
+    assert "branch" in tools["mr_create"].input_schema["properties"]
+    assert "save" in tools["confluence_get"].input_schema["properties"]
+
+    err_tree = mcp_server.call_result_dict(
+        _run(server.call_tool("repo_tree", {"ref": "main", "branch": "dev"}))
+    )
+    assert err_tree["ok"] is False and "ref=main" in err_tree["error"]
+
+    err_file = mcp_server.call_result_dict(
+        _run(server.call_tool("repo_file", {"path": "a.py", "ref": "main", "branch": "dev"}))
+    )
+    assert err_file["ok"] is False and "branch=dev" in err_file["error"]
+
+    err_mr = mcp_server.call_result_dict(
+        _run(server.call_tool("mr_create", {"source": "feat/a", "branch": "feat/b"}))
+    )
+    assert err_mr["ok"] is False and "branch=feat/b" in err_mr["error"]
+
+    err_conf = mcp_server.call_result_dict(
+        _run(server.call_tool("confluence_get", {"page": "200156", "out": "a.html", "save": "b.html"}))
+    )
+    assert err_conf["ok"] is False and "save=b.html" in err_conf["error"]

@@ -70,7 +70,7 @@ def _needed(name: str) -> list:
         return ["200156", "--cp", "1"]
     if name == "doc-check":
         return ["проект.md"]
-    if name == "issue-get":
+    if name in ("issue-get", "issue-comments"):
         return ["WEB-33"]
     if name == "issue-search":
         return ["--jql", "project = WEB"]

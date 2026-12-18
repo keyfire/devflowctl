@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from devflowctl import cli, jira
+from devflowctl import brief, cli, jira
 from devflowctl.errors import TransportError
 from devflowctl.httpjson import HttpResponse, JsonApi
 
@@ -18,6 +18,9 @@ OPTIONS = [{"id": str(n), "name": f"1.0.{n}"} for n in range(310)]
 class JiraTransport:
     def __init__(self):
         self.comment = None
+        self.comments = []
+        self.comments_page_size = None
+        self.comments_status = 200
         self.comment_puts = []
         self.attachments = []
         self.links = []
@@ -25,6 +28,7 @@ class JiraTransport:
         self.status_name = "В работе"
         self.issue_type = {"id": "10001", "name": "Задача"}
         self.transitions_payload = None
+        self.link_types = [LINK_TYPE, RELATES_TYPE]
         self.posts = []
         self.deletes = []
         self.post_routes = []
@@ -71,6 +75,21 @@ class JiraTransport:
             if self.lose_reply:
                 raise TransportError("соединение оборвалось после записи")
             return response
+        if path == "issue/TEST-1/comment":
+            assert method == "GET"
+            if self.comments_status != 200:
+                return self.reply(self.comments_status, {"errorMessages": ["Нет доступа"]})
+            start_at = int(parse_qs(parts.query).get("startAt", ["0"])[0])
+            if self.comments_page_size:
+                batch = self.comments[start_at : start_at + self.comments_page_size]
+            else:
+                batch = self.comments[start_at:]
+            return self.reply(200, {
+                "startAt": start_at,
+                "maxResults": self.comments_page_size or len(self.comments),
+                "total": len(self.comments),
+                "comments": batch,
+            })
         if path == "issue/TEST-1/comment/42":
             if method == "PUT":
                 self.comment_puts.append(json.loads(data))
@@ -96,7 +115,7 @@ class JiraTransport:
         if path == "issue/TEST-2":
             return self.reply(200, {"key": "TEST-2", "fields": {}})
         if path == "issueLinkType":
-            return self.reply(200, {"issueLinkTypes": [LINK_TYPE, RELATES_TYPE]})
+            return self.reply(200, {"issueLinkTypes": list(self.link_types)})
         if path == "issue/TEST-1/transitions":
             assert parse_qs(parts.query) == {"expand": ["transitions.fields"]}
             if self.transitions_payload is not None:
@@ -505,3 +524,120 @@ def test_unlink_same_issue_rejected(run):
     invoke, server = run
     assert cli.main(["issue-unlink", "--from", "TEST-1", "--to", "TEST-1"]) == 1
     assert server.deletes == []
+
+
+def test_issue_comments_reads_paginates_filters_and_orders(run, tmp_path):
+    invoke, server = run
+    server.comments = [
+        {
+            "id": "101",
+            "author": {"name": "alice", "displayName": "Алиса"},
+            "created": "2026-10-01T10:00:00.000+0300",
+            "updated": "2026-10-01T10:00:00.000+0300",
+            "body": "Первый комментарий\r\nстрока 2",
+        },
+        {
+            "id": "102",
+            "author": {"name": "bob", "displayName": "Боб Иванов"},
+            "created": "2026-10-05T12:00:00.000+0300",
+            "updated": "2026-10-05T12:30:00.000+0300",
+            "body": "Возврат с проверки",
+            "visibility": {"type": "role", "value": "Developers"},
+        },
+        {
+            "id": "103",
+            "author": {"name": "alice", "displayName": "Алиса"},
+            "created": "2026-11-10T15:00:00.000+0300",
+            "updated": "2026-11-10T15:00:00.000+0300",
+            "body": "Подтверждено в 1.1.62",
+        },
+    ]
+    server.comments_page_size = 2
+
+    out_file = tmp_path / "comments.json"
+    report = invoke("issue-comments", "TEST-1", "--limit", "2", "--out", str(out_file))
+    assert report["ok"] is True
+    assert (report["total"], report["matched"], report["shown"], report["truncated"], report["omitted"]) == (
+        3, 3, 2, True, 1,
+    )
+    assert [item["id"] for item in report["comments"]] == ["102", "103"]
+    assert report["comments"][0]["visibility"] == {"type": "role", "value": "Developers"}
+    saved = json.loads(out_file.read_text(encoding="utf-8"))
+    assert [item["id"] for item in saved["comments"]] == ["102", "103"]
+
+    desc = invoke("issue-comments", "--key", "TEST-1", "--order", "desc", "--limit", "2")
+    assert [item["id"] for item in desc["comments"]] == ["103", "102"]
+
+    by_login = invoke("issue-comments", "--issue", "TEST-1", "--author", "ALICE")
+    assert (by_login["total"], by_login["matched"], by_login["shown"]) == (3, 2, 2)
+    assert [item["id"] for item in by_login["comments"]] == ["101", "103"]
+    assert by_login["comments"][0]["body"] == "Первый комментарий\nстрока 2"
+
+    by_name = invoke("issue-comments", "TEST-1", "--author", "иванов")
+    assert [item["id"] for item in by_name["comments"]] == ["102"]
+
+    all_items = invoke("issue-comments", "TEST-1", "--limit", "0")
+    assert [item["id"] for item in all_items["comments"]] == ["101", "102", "103"]
+    assert all_items["truncated"] is False
+
+
+def test_issue_comments_compact_mcp_truncates_unless_body_requested(run):
+    invoke, server = run
+    long_text = "строка\n" * 150
+    server.comments = [
+        {
+            "id": "201",
+            "author": {"name": "osha", "displayName": "Олег"},
+            "created": "2026-11-10T12:00:00.000+0300",
+            "updated": "2026-11-10T12:00:00.000+0300",
+            "body": long_text,
+        },
+    ]
+
+    report = invoke("issue-comments", "TEST-1")
+    compact = brief.issue_comments_answer(report, "issue-comments")
+    assert compact["comments"][0]["body-truncated"] is True
+    assert compact["comments"][0]["body-length"] == len(long_text)
+    assert len(compact["comments"][0]["body"]) <= brief.ISSUE_COMMENT_BODY_LIMIT
+    assert "updated" not in compact["comments"][0]
+
+    report_full = invoke("issue-comments", "TEST-1", "--body")
+    compact_full = brief.issue_comments_answer(report_full, "issue-comments")
+    assert compact_full["comments"][0]["body"] == long_text
+    assert "body-truncated" not in compact_full["comments"][0]
+
+    summary = brief.text(report, "issue-comments")
+    assert "issue-comments · ok · TEST-1 · показано: 1 из 1" in summary
+    assert "#201 · osha (Олег)" in summary
+
+
+def test_issue_comments_handles_http_error_and_bad_args(run):
+    invoke, server = run
+    server.comments_status = 403
+    err = invoke("issue-comments", "TEST-1", code=1)
+    assert err["ok"] is False and err["http-status"] == 403
+
+    assert cli.main(["issue-comments", "TEST-1", "--limit", "-1"]) == 1
+
+
+def test_link_unknown_and_ambiguous_type_returns_available_types(run):
+    invoke, server = run
+    missing = invoke(*LINK_ARGS, "--type", "Несуществующий", code=1)
+    assert missing["ok"] is False
+    assert missing["type-ids"] == []
+    assert [item["name"] for item in missing["available-types"]] == ["Блокировка", "Связь"]
+    assert missing["available-types"][0]["outward"] == "блокирует"
+    assert missing["available-types"][0]["inward"] == "заблокирована"
+    assert "Доступные типы связей" in missing["error"]
+    assert "Блокировка" in missing["error"] and "блокирует" in missing["error"]
+
+    server.link_types.append(
+        {"id": "10002", "name": "Блокировка", "inward": "зависит от", "outward": "держит"}
+    )
+    ambiguous = invoke(*LINK_ARGS, "--type", "Блокировка", code=1)
+    assert ambiguous["ok"] is False
+    assert ambiguous["type-ids"] == ["10000", "10002"]
+    assert len(ambiguous["matched-types"]) == 2
+    assert len(ambiguous["available-types"]) == 3
+    assert "10000" in ambiguous["error"] and "10002" in ambiguous["error"]
+    assert "держит" in ambiguous["error"]

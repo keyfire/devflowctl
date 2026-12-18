@@ -12,7 +12,7 @@ devflowctl works with **Confluence Server / Data Center REST API v1** (`/rest/ap
 
 | Command | Purpose |
 |---|---|
-| `confluence-get` | Read a page in `storage`, `text`, `markdown` (`--format`) or rendered HTML (`--view`), inspect a historical `--version` or compute a unified diff against `--diff-version`. |
+| `confluence-get` | Read a page in `storage`, `text`, `markdown` (`--format`) or rendered HTML (`--view`), inspect a historical `--version`, compute a unified diff against `--diff-version`, or save output via `--out` / `--save`. |
 | `confluence-search` | Search pages by CQL (`--cql`) or `--title`, `--text` and `--space` filters. |
 | `confluence-versions` | List page version history or export Storage XHTML of a historical `--version`. |
 | `confluence-template` | List templates of a Confluence space or export a template's Storage XHTML. |

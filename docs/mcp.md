@@ -33,6 +33,7 @@ Pass `--profile <name-or-path>` to `devflowctl mcp` to pin a default profile for
 | `issue_get` | Read a Jira issue card: status, links, subtasks, attachments, remote links, custom fields, edit screen and description. |
 | `issue_search` | Search Jira issues by JQL query with field selection and pagination. |
 | `issue_comment` | Post a Jira comment with duplicate protection and rendered HTML verification. |
+| `issue_comments` | Read comments of a Jira issue with author filter, ordering and limit. |
 | `issue_comment_edit` | Read or update an existing Jira comment with author and `--base-text` checks. |
 | `issue_attach` | Upload a file attachment to a Jira issue and verify its size on readback. |
 | `issue_link` | Create a typed link between two Jira issues. |

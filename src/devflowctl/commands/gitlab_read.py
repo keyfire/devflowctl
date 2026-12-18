@@ -66,8 +66,9 @@ REPO_FILE_HELP = (
 )
 
 REPO_TREE_HELP = (
-    "дерево ветки без клона: каталог --path, с --recursive – вглубь; постранично до "
-    "конца, в отчёте – path, type и name каждой записи и счётчик. " + READ_ONLY
+    "дерево ветки без клона: каталог --path, с --recursive – вглубь, с --grep / --match – "
+    "фильтр записей по path/name до обрезки по --max-entries; постранично до конца, в отчёте – "
+    "path, type и name каждой записи, count и total-entries. " + READ_ONLY
 )
 
 
@@ -394,6 +395,7 @@ def repo_file(
     *,
     path="",
     ref="",
+    branch="",
     out="",
     max_chars=gitlabread.DEFAULT_MAX_CHARS,
     profile="",
@@ -405,9 +407,10 @@ def repo_file(
     insecure=False,
 ):
     """Handler for the repo-file command."""
+    resolved_ref = gitlabread._resolve_str_alias(ref, branch, "ref", "branch", "ветки или ревизии")
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return gitlabread.repo_file(
-        ref=ref or "",
+        ref=resolved_ref,
         path=path or "",
         out=out or "",
         max_chars=int(max_chars or gitlabread.DEFAULT_MAX_CHARS),
@@ -429,8 +432,14 @@ REPO_FILE = Spec(
             "--ref",
             help=(
                 "ветка, тег или sha (по умолчанию текущая ветка каталога --repo, если он клон "
-                "этого проекта, иначе основная ветка проекта из GitLab или цель контура)"
+                "этого проекта, иначе основная ветка проекта из GitLab или цель контура; "
+                "принимается и --branch)"
             ),
+        ),
+        Option(
+            "--branch",
+            alias_of="ref",
+            help="синоним --ref: ветка, тег или sha",
         ),
         Option(
             "--out",
@@ -459,7 +468,10 @@ def repo_tree(
     /,
     *,
     ref="",
+    branch="",
     path="",
+    grep="",
+    match="",
     recursive=False,
     max_pages=0,
     max_entries=0,
@@ -473,10 +485,13 @@ def repo_tree(
     insecure=False,
 ):
     """Handler for the repo-tree command."""
+    resolved_ref = gitlabread._resolve_str_alias(ref, branch, "ref", "branch", "ветки или ревизии")
+    resolved_grep = gitlabread._resolve_pattern_alias(_grep_patterns(grep), _grep_patterns(match))
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return gitlabread.repo_tree(
-        ref=ref or "",
+        ref=resolved_ref,
         path=path or "",
+        grep=resolved_grep,
         recursive=bool(recursive),
         max_pages=int(max_pages or 0),
         max_entries=int(max_entries or 0),
@@ -495,8 +510,29 @@ REPO_TREE = Spec(
             "--ref",
             help=(
                 "ветка, тег или sha (по умолчанию текущая ветка каталога --repo, если он клон "
-                "этого проекта, иначе основная ветка проекта из GitLab или цель контура)"
+                "этого проекта, иначе основная ветка проекта из GitLab или цель контура; "
+                "принимается и --branch)"
             ),
+        ),
+        Option(
+            "--branch",
+            alias_of="ref",
+            help="синоним --ref: ветка, тег или sha",
+        ),
+        Option(
+            "--grep",
+            help=(
+                "фильтр записей дерева по подстроке или регулярному выражению (регистр не важен) "
+                "по path/name до обрезки по --max-entries; в отчёте добавляет total-entries "
+                "(принимается и --match)"
+            ),
+            multiple=True,
+        ),
+        Option(
+            "--match",
+            alias_of="grep",
+            help="синоним --grep: фильтр записей дерева по path/name",
+            multiple=True,
         ),
         Option("--recursive", type=bool, help="обходить подкаталоги (с защитными лимитами страниц, записей и времени)"),
         Option(

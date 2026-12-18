@@ -72,6 +72,7 @@ COMMAND_EN: dict[str, str] = {
     "issue-update": "Update a Jira issue: summary, description, assignee, status transition with resolution and transition fields.",
     "issue-get": "Read a Jira issue: status, links, subtasks, attachments, remote links, custom-fields, editmeta, description.",
     "issue-search": "Search Jira issues by JQL query (--jql, --limit, --start, --fields).",
+    "issue-comments": "Read comments of a Jira issue with author filter, limit, and ordering.",
     "issue-comment": "Post a comment to a Jira issue with duplicate protection.",
     "issue-comment-edit": "Read or update an existing Jira comment with author and base-text verification.",
     "issue-attach": "Attach a file to a Jira issue.",

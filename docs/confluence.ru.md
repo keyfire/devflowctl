@@ -12,7 +12,7 @@ devflowctl работает с **Confluence Server / Data Center REST API v1** (
 
 | Команда | Назначение |
 |---|---|
-| `confluence-get` | Прочитать страницу в формате `storage`, `text`, `markdown` (`--format`) или отрендеренного HTML (`--view`), выбрать версию `--version` или построить сравнение `--diff-version`. |
+| `confluence-get` | Прочитать страницу в формате `storage`, `text`, `markdown` (`--format`) или отрендеренного HTML (`--view`), выбрать версию `--version`, построить сравнение `--diff-version` или сохранить результат через `--out` / `--save`. |
 | `confluence-search` | Найти страницы по запросу CQL (`--cql`) или фильтрам `--title`, `--text`, `--space`. |
 | `confluence-versions` | Показать историю версий страницы или выгрузить разметку прошлой версии `--version`. |
 | `confluence-template` | Показать шаблоны пространства Confluence или выгрузить разметку выбранного шаблона. |

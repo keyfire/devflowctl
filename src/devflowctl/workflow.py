@@ -155,13 +155,17 @@ def needs_resolution(missing) -> bool:
     return any(item["id"] == "resolution" for item in missing)
 
 
-def failed_transition_missing(reply, screen: dict, target: str, existing=()) -> list:
+def failed_transition_missing(
+    reply, screen: dict, target: str, existing=(), *, client=None, issue: str = ""
+) -> list:
     """Augment missing transition fields with fields reported in a Jira HTTP 400 response.
 
     Workflow validators often require fields that transitions.fields marks as required:
     false (for example customfield_10900 / customfield_11300). On HTTP 400, Jira returns
     these field keys in the errors payload; this maps them against the transition screen to
-    return the field name, allowed values, and a ready-to-use --fields hint.
+    return the field name, allowed values, and a ready-to-use --fields hint. When a field is
+    absent from the transition screen and `client` is provided, falls back to editmeta and
+    `/field` to resolve the human-readable field name, allowed values, and edit hint.
     """
     missing = list(existing or ())
     seen = {str(item.get("id") or "") for item in missing}
@@ -170,6 +174,21 @@ def failed_transition_missing(reply, screen: dict, target: str, existing=()) -> 
     if not isinstance(errors, dict):
         return missing
     screen = screen or {}
+    edit_screen: dict | None = None
+
+    def _edit_screen() -> dict:
+        nonlocal edit_screen
+        if edit_screen is None:
+            if client is not None and issue:
+                try:
+                    loaded, meta_reply = jira.editmeta(client, issue)
+                    edit_screen = loaded if (meta_reply.ok and isinstance(loaded, dict)) else {}
+                except Exception:  # noqa: BLE001 - auxiliary lookup must not break transition refusal
+                    edit_screen = {}
+            else:
+                edit_screen = {}
+        return edit_screen
+
     for err_key in errors:
         raw_key = str(err_key or "").strip()
         if not raw_key:
@@ -181,11 +200,40 @@ def failed_transition_missing(reply, screen: dict, target: str, existing=()) -> 
         if meta:
             card = missing_card(key, meta, target)
         else:
-            card = missing_card(
-                key, {"name": key}, target,
-                "поля нет на экране перехода: заполните его в задаче (интерфейс Jira)",
-            )
+            edit_meta = {}
+            edit_fields = _edit_screen()
+            if edit_fields:
+                edit_key = jira.screen_lookup(edit_fields, raw_key) or raw_key
+                edit_meta = edit_fields.get(edit_key) or {}
+                if edit_meta:
+                    key = edit_key
+            if edit_meta:
+                field_name = edit_meta.get("name") or key
+                can_set = "set" in (edit_meta.get("operations") or [])
+                reason = (
+                    f"поля нет на экране перехода – задайте его правкой задачи без перехода "
+                    f"(--fields \"{field_name}=<значение>\" --apply) либо в интерфейсе Jira"
+                    if can_set
+                    else "поля нет на экране перехода: заполните его в задаче (интерфейс Jira)"
+                )
+                card = missing_card(key, edit_meta, target, reason)
+            else:
+                resolved_name = key
+                if client is not None:
+                    try:
+                        known = jira.resolve_field(client, raw_key)
+                        if known:
+                            key = str(known.get("id") or key)
+                            resolved_name = str(known.get("name") or key)
+                    except Exception:  # noqa: BLE001 - auxiliary lookup must not break transition refusal
+                        pass
+                card = missing_card(
+                    key, {"name": resolved_name}, target,
+                    "поля нет на экране перехода: заполните его в задаче (интерфейс Jira)",
+                )
             card["on-screen"] = False
+            if key in seen:
+                continue
         missing.append(card)
         seen.add(key)
     return missing
@@ -811,7 +859,9 @@ class Walk:
         self.log(f"перевод {self.key} переходом {transition} в \"{target}\"")
         moved = jira.do_transition(self.client, self.key, transition, fields=prepared["send"] or None)
         if not moved.ok:
-            extra_missing = failed_transition_missing(moved, chosen.get("fields") or {}, target)
+            extra_missing = failed_transition_missing(
+                moved, chosen.get("fields") or {}, target, client=self.client, issue=self.key,
+            )
             open_subs = [
                 subtask_card(item)
                 for item in (self.stored("subtasks") or [])

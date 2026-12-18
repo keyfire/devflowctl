@@ -62,7 +62,7 @@
   <rect x="305" y="58" width="250" height="76" rx="10" class="box"/>
   <circle cx="325" cy="84" r="4" class="dot-purple"/>
   <text x="337" y="89" class="box-title">MCP server</text>
-  <text x="321" y="110" class="box-body">52 tools over stdio, compact replies</text>
+  <text x="321" y="110" class="box-body">53 tools over stdio, compact replies</text>
   <text x="321" y="126" class="box-body">by default (<tspan class="mono">full=true</tspan> for full JSON)</text>
 
   <rect x="577" y="58" width="250" height="76" rx="10" class="box"/>
