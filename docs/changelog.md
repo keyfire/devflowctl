@@ -13,6 +13,39 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-18 – 0.5.0
+
+### Added
+
+- **Reading Jira issue comments with `issue-comments` and `issue-get --comments`.** The new
+  `issue-comments` command and MCP tool `issue_comments` collect all comment pages automatically,
+  filter by author login or display name, support `asc` and `desc` ordering with `--limit`, and
+  trim long comment bodies in compact MCP responses unless `--body` is set. `issue-get --comments`
+  includes the same comment list directly in the issue card.
+
+- **Tree filtering in `repo-tree` with `--grep` and `--match`.** Filter repository entries by
+  case-insensitive substring or regular expression against `path` and `name` before applying
+  `--max-entries` truncation. The response reports `total-entries` alongside the matched `entries`,
+  and invalid patterns fail before any network call.
+
+- **Consistent `--branch` and `--save` flag aliases.** `repo-file` and `repo-tree` now accept
+  `--branch` alongside `--ref`, `mr-create` accepts `--branch` alongside `--source`, and
+  `confluence-get` accepts `--save` alongside `--out` in both CLI and MCP. Passing two different
+  values fails immediately before contacting the server.
+
+### Fixed
+
+- **Clearer diagnostics in `issue-link` and `issue-update`.** When `issue-link` receives an
+  unknown or ambiguous link type, the error message and `available-types` field now list the
+  server's link types with names, IDs, inward and outward labels. When Jira rejects a transition in
+  `issue-update` over an off-screen required field, the command resolves its readable name, allowed
+  values and edit hint from `editmeta` or `/field`.
+
+- **Cloneless `mr-create` without `--target` and clearer stop reasons.** Running `mr-create` from
+  an unrelated git checkout with explicit `--project` and `--source` now switches to cloneless mode
+  even when `--target` is omitted, reading the default branch from GitLab. Blocked step events now
+  print the stop reason on the same line in stderr logs.
+
 ## 2026-12-16 – 0.4.0
 
 ### Added
