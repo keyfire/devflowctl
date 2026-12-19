@@ -108,6 +108,50 @@ def current_branch(repo) -> str:
     return out if code == 0 else ""
 
 
+def find_branch_worktree(repo, branch: str) -> str:
+    """Return the resolved path of an existing worktree checked out on `branch`, or "".
+
+    Read-only: inspects `git worktree list --porcelain` and ignores bare or missing
+    (prunable) entries. Since git allows at most one worktree per local branch, the match
+    is unique when present.
+    """
+    name = (branch or "").strip()
+    if not name or not Path(repo).is_dir():
+        return ""
+    code, out, _ = run(repo, *QUOTE_PATH_OFF, "worktree", "list", "--porcelain", strip=False)
+    if code != 0 or not out:
+        return ""
+    target_ref = f"refs/heads/{name}"
+    wt_path = ""
+    wt_branch = ""
+    is_bare = False
+
+    def match() -> str:
+        if wt_path and not is_bare and wt_branch == target_ref:
+            candidate = Path(wt_path)
+            if candidate.is_dir():
+                return str(candidate.resolve())
+        return ""
+
+    for raw in out.splitlines():
+        line = raw.strip()
+        if not line:
+            found = match()
+            if found:
+                return found
+            wt_path = ""
+            wt_branch = ""
+            is_bare = False
+            continue
+        if line.startswith("worktree "):
+            wt_path = line[len("worktree "):].strip()
+        elif line.startswith("branch "):
+            wt_branch = line[len("branch "):].strip()
+        elif line == "bare":
+            is_bare = True
+    return match()
+
+
 def local_sha(repo, ref: str) -> str:
     """Return the SHA of a local ref, or "" if it does not exist."""
     code, out, _ = run(repo, "rev-parse", "--verify", "--quiet", ref)
@@ -457,6 +501,7 @@ __all__ = [
     "diff_files",
     "fetch",
     "file_at",
+    "find_branch_worktree",
     "is_ancestor",
     "is_clean",
     "is_repo",

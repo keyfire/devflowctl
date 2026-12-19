@@ -635,6 +635,7 @@ class Closing:
         draft: bool = False,
         ready: bool = False,
         skip_ci: bool = False,
+        remove_source_branch: bool = True,
         transition="",
         resolution: str = "",
         fields: str = "",
@@ -702,6 +703,21 @@ class Closing:
         # caller knows its origin directly without parsing another command's `--branch` flag.
         if branch_source:
             self.branch_source = branch_source
+        # When `--repo` was not explicitly pinned and the current checkout stands on another
+        # branch, automatically switch to the existing worktree checked out on `self.branch`
+        # instead of failing or touching the current checkout.
+        self.worktree_resolved = ""
+        if (
+            not self.cloneless
+            and not self.repo_explicit
+            and self.branch
+            and vcs.is_repo(self.repo)
+            and vcs.current_branch(self.repo) != self.branch
+        ):
+            existing_wt = vcs.find_branch_worktree(self.repo, self.branch)
+            if existing_wt and Path(existing_wt).resolve() != Path(self.repo).resolve():
+                self.repo = existing_wt
+                self.worktree_resolved = existing_wt
         # Target branch: `--target` flag, then profile project section, then GitLab project
         # default branch (`settle_target`), falling back to profile default until resolved.
         given_target = (target or "").strip()
@@ -747,6 +763,7 @@ class Closing:
         # silently.
         self.ready = bool(ready)
         self.skip_ci = bool(skip_ci)
+        self.remove_source_branch = bool(remove_source_branch)
         # Transition name or ID (needed when multiple transitions lead to the target status);
         # resolution name or ID is passed as a transition screen field.
         self.transition = str(transition or self.settings.done_transition or "").strip()
@@ -789,6 +806,8 @@ class Closing:
         self._log = log or (lambda message: None)
         if self.cloneless_reason:
             self.event(f"режим без локального клона: {self._repo_mismatch_value}")
+        if self.worktree_resolved:
+            self.event(f"найден worktree ветки {self.branch}: {self.worktree_resolved}")
         self.sleep = sleep
         # Wait clock paired with the sleep function so mocked-sleep tests measure simulated time
         # rather than wall time. Callers read it via `clock()`, which subtracts machine sleep.
@@ -959,13 +978,18 @@ class Closing:
                 flags.append(f"--description {_word(self.description)}")
         return " ".join([self.command, *range_parts, *flags])
 
-    def _worktree_commands(self, repo_path: str) -> tuple[str, str]:
-        """Ready-to-run commands for creating a temporary branch worktree and retrying inside it.
+    def _worktree_commands(self, repo_path: str, existing_worktree: str = "") -> tuple[str, str]:
+        """Ready-to-run commands for creating a temporary branch worktree (or reusing an
+        already checked-out worktree) and retrying inside it.
         """
         repo_dir = Path(repo_path or self.repo or ".")
-        slug = re.sub(r"[^0-9A-Za-z._-]+", "-", str(self.branch or "")).strip("-._")[:40] or "branch"
-        wt_path = str(repo_dir.parent / f"{repo_dir.name}-wt-{slug}")
-        worktree_cmd = f"git -C {_word(str(repo_dir))} worktree add {_word(wt_path)} {_word(self.branch)}"
+        if existing_worktree:
+            wt_path = str(existing_worktree)
+            worktree_cmd = ""
+        else:
+            slug = re.sub(r"[^0-9A-Za-z._-]+", "-", str(self.branch or "")).strip("-._")[:40] or "branch"
+            wt_path = str(repo_dir.parent / f"{repo_dir.name}-wt-{slug}")
+            worktree_cmd = f"git -C {_word(str(repo_dir))} worktree add {_word(wt_path)} {_word(self.branch)}"
         repeat = self._resume("mr")
         if repeat:
             old_repo = f"--repo {_word(str(self.repo))}" if self.repo not in ("", ".") else ""
@@ -1479,7 +1503,27 @@ class Closing:
                     + ", ".join(state["changed-files"]),
                 }
             if state["current-branch"] != self.branch:
-                worktree_cmd, repeat_cmd = self._worktree_commands(state["repo"])
+                existing_wt = vcs.find_branch_worktree(state["repo"], self.branch)
+                if existing_wt and Path(existing_wt).resolve() == Path(state["repo"]).resolve():
+                    existing_wt = ""
+                worktree_cmd, repeat_cmd = self._worktree_commands(
+                    state["repo"], existing_worktree=existing_wt
+                )
+                if existing_wt:
+                    return {
+                        **result,
+                        "status": "failed",
+                        "worktree-hint": {
+                            "existing-worktree": existing_wt,
+                            "repeat": repeat_cmd,
+                        },
+                        "message": (
+                            f"каталог {state['repo']} стоит на ветке \"{state['current-branch']}\", "
+                            f"а закрывается \"{self.branch}\". Переключение веток инструмент не делает; "
+                            f"ветка уже открыта в worktree {existing_wt} – повторите команду с её "
+                            f"каталогом: {repeat_cmd}"
+                        ),
+                    }
                 return {
                     **result,
                     "status": "failed",
@@ -1577,6 +1621,7 @@ class Closing:
                 title=title,
                 description=description,
                 reviewer_ids=reviewer_ids,
+                remove_source_branch=self.remove_source_branch,
                 sleep=self.sleep,
                 diagnose=True,
                 expected_sha=state["remote-sha"] or state["local-sha"] or "",
@@ -3791,6 +3836,7 @@ class Closing:
             card["iid"],
             sha=sha,
             merge_commit_message=merge_commit_message,
+            remove_source_branch=self.remove_source_branch,
         )
         if not merged:
             raced = (
@@ -3843,7 +3889,10 @@ class Closing:
             # marks the merge failed nor aborts before the jira step.
             except Exception as error:  # noqa: BLE001 - See comment above.
                 return self._unchecked(result, message, _error_words(error))
-        self._confirm_source_branch_removed(result, sha)
+        if self.remove_source_branch:
+            self._confirm_source_branch_removed(result, sha)
+        elif self.branch and self.branch != self.target:
+            result["source-branch"] = {"name": self.branch, "removed": False, "kept": True}
         if self.skip_ci:
             result["post-check"] = {"ok": True, "skipped": "skip-ci"}
             return {**result, "status": "ok", "message": message}
@@ -5900,6 +5949,8 @@ def next_hint(
                 f"продолжить в CLI (в фоне) с --from-step {stopped} --apply либо devflowctl wait"
             )
         wt = blocked.get("worktree-hint")
+        if isinstance(wt, dict) and wt.get("existing-worktree") and wt.get("repeat"):
+            return f"ветка уже открыта в worktree {wt['existing-worktree']}; повторить: {wt['repeat']}"
         if isinstance(wt, dict) and wt.get("worktree") and wt.get("repeat"):
             return f"поднять временный worktree: {wt['worktree']}; затем повторить: {wt['repeat']}"
         return f"разобраться с шагом {stopped}: {blocked.get('message', '')}"
@@ -6070,6 +6121,20 @@ def _ready_conflict(ready: bool, *, draft: bool, title: str) -> None:
         )
 
 
+def _resolve_source_branch_removal(remove_source_branch: bool, keep_source_branch: bool) -> bool:
+    """Resolve whether the source branch should be deleted on MR creation and merge.
+
+    Deletion is enabled by default; `--remove-source-branch` confirms the default explicitly,
+    while `--keep-source-branch` disables it. Passing both flags is rejected before any network
+    or git call.
+    """
+    if remove_source_branch and keep_source_branch:
+        raise ConfigError(
+            "укажите либо --remove-source-branch, либо --keep-source-branch, не оба сразу"
+        )
+    return not bool(keep_source_branch)
+
+
 def close(
     issue: str,
     *,
@@ -6089,6 +6154,8 @@ def close(
     allow_keys: str = "",
     ready: bool = False,
     skip_ci: bool = False,
+    remove_source_branch: bool = False,
+    keep_source_branch: bool = False,
     transition="",
     resolution: str = "",
     fields: str = "",
@@ -6129,6 +6196,7 @@ def close(
     if str(description or "").strip() and (description_file or "").strip():
         raise ConfigError("укажите либо --description, либо --description-file, не оба сразу")
     _ready_conflict(ready, draft=False, title=title)
+    delete_source = _resolve_source_branch_removal(remove_source_branch, keep_source_branch)
     profile = need_profile(profile)
     # A GitLab token is optional when running only the jira step.
     needs_gitlab = bool(set(steps_to_run(step, from_step, to_step=to_step)) - {"jira"})
@@ -6170,6 +6238,7 @@ def close(
         allow_keys=allow_keys,
         ready=ready,
         skip_ci=skip_ci,
+        remove_source_branch=delete_source,
         transition=transition,
         resolution=resolution,
         fields=fields,
@@ -6208,6 +6277,7 @@ def close(
                 # target-push, otherwise the mr step would fail on the same keys.
                 allow_keys=",".join(gitlab.allowed_keys(allow_keys)) or None,
                 skip_ci=bool(skip_ci),
+                keep_source_branch=bool(keep_source_branch),
                 gitlab_base=gitlab_base,
                 token_env=token_env,
                 jira_base=jira_base,
@@ -6420,6 +6490,8 @@ def mr_create(
     force: bool = False,
     merge: bool = False,
     skip_ci: bool = False,
+    remove_source_branch: bool = False,
+    keep_source_branch: bool = False,
     no_pipeline_ok: bool = False,
     step: str = "",
     from_step: str = "",
@@ -6487,6 +6559,7 @@ def mr_create(
     if str(description or "").strip() and (description_file or "").strip():
         raise ConfigError("укажите либо --description, либо --description-file, не оба сразу")
     _ready_conflict(ready, draft=draft, title=title)
+    delete_source = _resolve_source_branch_removal(remove_source_branch, keep_source_branch)
     profile = need_profile(profile)
     if gitlab_client is None:
         gitlab_client = gitlab.api(
@@ -6521,6 +6594,7 @@ def mr_create(
         draft=draft,
         ready=ready,
         skip_ci=skip_ci,
+        remove_source_branch=delete_source,
         jira_client=jira_client,
         wait_target=wait_target,
         poll=poll,
@@ -6557,6 +6631,7 @@ def mr_create(
             allow_keys=",".join(gitlab.allowed_keys(allow_keys)) or None,
             reviewer=reviewer or None,
             skip_ci=bool(skip_ci),
+            keep_source_branch=bool(keep_source_branch),
             gitlab_base=gitlab_base,
             token_env=token_env,
             jira_base=jira_base,

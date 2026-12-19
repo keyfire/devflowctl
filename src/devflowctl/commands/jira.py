@@ -560,7 +560,10 @@ def issue_transitions(
 
 ISSUE_COMMENT_EDIT = Spec(
     name="issue-comment-edit",
-    help="прочитать или обновить существующий комментарий Jira по номеру",
+    help=(
+        "прочитать или обновить существующий комментарий Jira по номеру "
+        "(для --apply обязательны --expected-author и --expected-sha256 из отчёта чтения)"
+    ),
     handler=issue_comment_edit,
     arguments=[
         Option("--issue", help="ключ задачи Jira (принимается и ключом --key)", required=True),

@@ -151,6 +151,8 @@ def task_close(
     force=False,
     ready=False,
     skip_ci=False,
+    remove_source_branch=False,
+    keep_source_branch=False,
     title="",
     description="",
     description_file="",
@@ -195,6 +197,8 @@ def task_close(
         force=bool(force),
         ready=bool(ready),
         skip_ci=bool(skip_ci),
+        remove_source_branch=bool(remove_source_branch),
+        keep_source_branch=bool(keep_source_branch),
         step=step or "",
         from_step=from_step or "",
         to_step=to_step or "",
@@ -281,6 +285,19 @@ TASK_CLOSE = Spec(
                 "передать в merge_commit_message суффикс [skip ci] при слиянии MR "
                 "(не запускает конвейер целевой ветки)"
             ),
+        ),
+        Option(
+            "--remove-source-branch",
+            type=bool,
+            help=(
+                "удалить исходную ветку после слияния (включено по умолчанию; "
+                "чтобы сохранить ветку, укажите --keep-source-branch)"
+            ),
+        ),
+        Option(
+            "--keep-source-branch",
+            type=bool,
+            help="не удалять исходную ветку после слияния MR",
         ),
         Option("--title", help="заголовок MR (по умолчанию \"<КЛЮЧ> <название задачи из Jira>\")"),
         Option("--description", help=DESCRIPTION_HELP),
@@ -412,6 +429,8 @@ def mr_create(
     force=False,
     merge=False,
     skip_ci=False,
+    remove_source_branch=False,
+    keep_source_branch=False,
     no_pipeline_ok=False,
     step="",
     from_step="",
@@ -468,6 +487,8 @@ def mr_create(
         force=bool(force),
         merge=bool(merge),
         skip_ci=bool(skip_ci),
+        remove_source_branch=bool(remove_source_branch),
+        keep_source_branch=bool(keep_source_branch),
         no_pipeline_ok=bool(no_pipeline_ok),
         step=step or "",
         from_step=from_step or "",
@@ -567,6 +588,19 @@ MR_CREATE = Spec(
                 "передать в merge_commit_message суффикс [skip ci] при слиянии MR "
                 "(не запускает конвейер целевой ветки)"
             ),
+        ),
+        Option(
+            "--remove-source-branch",
+            type=bool,
+            help=(
+                "удалить исходную ветку после слияния (включено по умолчанию; "
+                "чтобы сохранить ветку, укажите --keep-source-branch)"
+            ),
+        ),
+        Option(
+            "--keep-source-branch",
+            type=bool,
+            help="не удалять исходную ветку после слияния MR",
         ),
         Option(
             "--force",

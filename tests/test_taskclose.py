@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from pathlib import Path
 import shlex
 import subprocess
 import time
@@ -8656,3 +8657,231 @@ def test_confluence_get_save_alias_and_conflict(tmp_path):
         )
     assert "out=" in str(err.value) and "save=" in str(err.value)
     assert untouched.calls == []
+
+
+def test_mr_create_remove_and_keep_source_branch_flags(work):
+    """mr-create accepts --remove-source-branch / --keep-source-branch, rejects conflicts, and
+    propagates the choice to both MR creation and merge payloads.
+    """
+    git(work, "checkout", "-qb", "feat/branch-removal")
+    (work / "flag.txt").write_text("ok\n", encoding="utf-8")
+    git(work, "add", ".")
+    git(work, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "flag")
+    git(work, "push", "-q", "-u", "origin", "feat/branch-removal")
+    head = vcs.local_sha(work, "HEAD")
+
+    # Conflicting flags fail immediately before any network call.
+    untouched = RouteTransport()
+    with pytest.raises(ConfigError) as conflict:
+        taskclose.mr_create(
+            "feat/branch-removal",
+            profile=CONTOUR,
+            repo=str(work),
+            project="4242",
+            target="master",
+            title="Conflicting branch flags",
+            remove_source_branch=True,
+            keep_source_branch=True,
+            gitlab_client=gitlab_api(untouched),
+        )
+    assert "--remove-source-branch" in str(conflict.value)
+    assert "--keep-source-branch" in str(conflict.value)
+    assert untouched.calls == []
+
+    # Explicit --remove-source-branch confirms the default (remove_source_branch=True).
+    created_remove = {
+        **MR_OPEN,
+        "iid": 701,
+        "source_branch": "feat/branch-removal",
+        "target_branch": "master",
+        "title": "Delete branch explicitly",
+        "sha": head,
+    }
+    gl_remove = (
+        RouteTransport()
+        .add("GET", "/merge_requests?", 200, [])
+        .add("POST", "/projects/4242/merge_requests", 201, created_remove)
+        .add("GET", "/projects/4242/merge_requests/701", 200, created_remove)
+    )
+    rep_remove = taskclose.mr_create(
+        "feat/branch-removal",
+        profile=CONTOUR,
+        repo=str(work),
+        project="4242",
+        target="master",
+        title="Delete branch explicitly",
+        remove_source_branch=True,
+        step="mr",
+        apply=True,
+        gitlab_client=gitlab_api(gl_remove),
+    )
+    assert rep_remove["ok"] is True, rep_remove
+    post_remove = next(c for c in gl_remove.calls if c["method"] == "POST")
+    assert json.loads(post_remove["data"])["remove_source_branch"] is True
+
+    # CLI accepts both flags on mr-create and task-close without unrecognized-argument errors.
+    parser = cli.build_parser()
+    parsed_rm = parser.parse_args(["mr-create", "--source", "feat/x", "--remove-source-branch"])
+    assert parsed_rm.remove_source_branch is True and parsed_rm.keep_source_branch is False
+    parsed_keep = parser.parse_args(["task-close", "--issue", "WEB-1", "--keep-source-branch"])
+    assert parsed_keep.keep_source_branch is True and parsed_keep.remove_source_branch is False
+
+    # --keep-source-branch sends remove_source_branch=False on create and
+    # should_remove_source_branch=False on merge without deleting the branch.
+    created_keep = {**created_remove, "iid": 702, "title": "Keep source branch"}
+    gl_keep = (
+        RouteTransport()
+        .add("GET", "/merge_requests?", 200, [])
+        .add("POST", "/projects/4242/merge_requests", 201, created_keep)
+        .add("GET", "/projects/4242/merge_requests/702", 200, created_keep)
+    )
+    rep_keep = taskclose.mr_create(
+        "feat/branch-removal",
+        profile=CONTOUR,
+        repo=str(work),
+        project="4242",
+        target="master",
+        title="Keep source branch",
+        keep_source_branch=True,
+        step="mr",
+        apply=True,
+        gitlab_client=gitlab_api(gl_keep),
+    )
+    assert rep_keep["ok"] is True, rep_keep
+    post_keep = next(c for c in gl_keep.calls if c["method"] == "POST")
+    assert json.loads(post_keep["data"])["remove_source_branch"] is False
+
+    # Merge step with --keep-source-branch passes should_remove_source_branch=False and skips
+    # post-merge branch deletion.
+    merged_mr = {
+        **created_keep,
+        "state": "merged",
+        "merge_commit_sha": head,
+    }
+    green_pipe = {
+        **PIPELINE_SUCCESS,
+        "id": 9101,
+        "sha": head,
+        "ref": "refs/merge-requests/702/head",
+    }
+    mergeable_mr = {
+        **created_keep,
+        "merge_status": "can_be_merged",
+        "detailed_merge_status": "mergeable",
+        "head_pipeline": green_pipe,
+        "blocking_discussions_resolved": True,
+        "has_conflicts": False,
+    }
+    gl_merge = (
+        RouteTransport()
+        .add("GET", "/jobs", 200, [JOB_OK])
+        .add("GET", "/repository/branches", 200, branch_card(head))
+        .add("GET", "/projects/4242/merge_requests/702/pipelines", 200, [green_pipe])
+        .add("GET", "/projects/4242/pipelines/9101", 200, green_pipe)
+        .add("GET", "/projects/4242/merge_requests/702", 200, mergeable_mr)
+        .add("GET", "/merge_requests?", 200, [mergeable_mr])
+        .add("PUT", "/projects/4242/merge_requests/702/merge", 200, merged_mr)
+        .add("GET", "/projects/4242/pipelines?", 200, [green_pipe])
+    )
+    # Fast-forward remote master in origin so local ancestor check passes cleanly.
+    git(work, "push", "-q", "origin", f"{head}:refs/heads/master")
+    rep_merge = taskclose.mr_create(
+        "feat/branch-removal",
+        profile=CONTOUR,
+        repo=str(work),
+        project="4242",
+        target="master",
+        keep_source_branch=True,
+        merge=True,
+        force=True,
+        skip_ci=True,
+        from_step="merge",
+        apply=True,
+        gitlab_client=gitlab_api(gl_merge),
+    )
+    assert rep_merge["ok"] is True, rep_merge["steps"]
+    put_merge = next(c for c in gl_merge.calls if c["method"] == "PUT")
+    assert json.loads(put_merge["data"])["should_remove_source_branch"] is False
+    assert not any(c["method"] == "DELETE" for c in gl_merge.calls)
+    merge_step = next(s for s in rep_merge["steps"] if s["step"] == "merge")
+    assert merge_step["source-branch"] == {
+        "name": "feat/branch-removal",
+        "removed": False,
+        "kept": True,
+    }
+
+
+def test_mr_create_auto_resolves_existing_worktree_and_hints_when_repo_explicit(work, tmp_path, monkeypatch):
+    """When the source branch is already checked out in a linked worktree:
+    - omitting --repo automatically switches to that worktree without touching the main checkout;
+    - explicitly pinning --repo on another branch fails with a direct --repo hint to the existing
+      worktree rather than a broken `git worktree add` command.
+    """
+    wt_dir = tmp_path / "wt-linked-branch"
+    git(work, "worktree", "add", "-q", "-b", "feat/linked-wt", str(wt_dir), "master")
+    (wt_dir / "linked.txt").write_text("from worktree\n", encoding="utf-8")
+    git(wt_dir, "add", ".")
+    git(wt_dir, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "wt commit")
+    head = vcs.local_sha(wt_dir, "HEAD")
+
+    assert vcs.current_branch(work) == "master"
+    assert Path(vcs.find_branch_worktree(work, "feat/linked-wt")).resolve() == wt_dir.resolve()
+
+    # 1. Implicit --repo from main checkout (`master`) auto-resolves to the existing worktree.
+    monkeypatch.chdir(work)
+    created_mr = {
+        **MR_OPEN,
+        "iid": 705,
+        "source_branch": "feat/linked-wt",
+        "target_branch": "master",
+        "title": "Auto worktree MR",
+        "sha": head,
+    }
+    gl_auto = (
+        RouteTransport()
+        .add("GET", "/merge_requests?", 200, [])
+        .add("POST", "/projects/4242/merge_requests", 201, created_mr)
+        .add("GET", "/projects/4242/merge_requests/705", 200, created_mr)
+    )
+    events = []
+    rep_auto = taskclose.mr_create(
+        "feat/linked-wt",
+        profile=CONTOUR,
+        repo=".",
+        repo_explicit=False,
+        project="4242",
+        target="master",
+        title="Auto worktree MR",
+        step="mr",
+        apply=True,
+        gitlab_client=gitlab_api(gl_auto),
+        events=events.append,
+    )
+    assert rep_auto["ok"] is True, rep_auto
+    assert vcs.current_branch(work) == "master"
+    assert any("найден worktree ветки feat/linked-wt" in e for e in events)
+    assert vcs.remote_sha(work, "feat/linked-wt") == head
+
+    # 2. Explicit --repo pinned to `work` (on master) refuses and points directly to wt_dir.
+    gl_explicit = RouteTransport().add("GET", "/merge_requests?", 200, [])
+    rep_explicit = taskclose.mr_create(
+        "feat/linked-wt",
+        profile=CONTOUR,
+        repo=str(work),
+        repo_explicit=True,
+        project="4242",
+        target="master",
+        title="Explicit wrong checkout",
+        step="mr",
+        apply=True,
+        gitlab_client=gitlab_api(gl_explicit),
+    )
+    assert rep_explicit["ok"] is False
+    mr_step = rep_explicit["steps"][-1]
+    assert mr_step["status"] == "failed"
+    wt_hint = mr_step["worktree-hint"]
+    assert Path(wt_hint["existing-worktree"]).resolve() == wt_dir.resolve()
+    assert "worktree" not in wt_hint
+    assert "worktree add" not in mr_step["message"]
+    assert str(wt_dir.resolve()) in wt_hint["repeat"]
+    assert str(wt_dir.resolve()) in rep_explicit["next"]

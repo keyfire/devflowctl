@@ -798,6 +798,7 @@ def _probe_missing_branch(client, project, source: str, target: str, expected_sh
 def create_merge_request(
     client, project, *, source, target, title, description="",
     reviewer_ids=None,
+    remove_source_branch: bool = True,
     retries: int = MR_RETRIES, pause: float = MR_RETRY_PAUSE, sleep=None,
     diagnose: bool = False, expected_sha: str = "", diagnostics: dict | None = None,
     log=None,
@@ -821,7 +822,7 @@ def create_merge_request(
         "target_branch": target,
         "title": title,
         "description": description or "",
-        "remove_source_branch": True,
+        "remove_source_branch": bool(remove_source_branch),
     }
     if reviewer_ids:
         payload["reviewer_ids"] = [int(uid) for uid in reviewer_ids]
@@ -1331,11 +1332,19 @@ def skip_ci_merge_message(mr, message: str = "") -> str:
     return f"{base} [skip ci]"
 
 
-def accept(client, project, iid, *, sha: str = "", merge_commit_message: str = ""):
+def accept(
+    client,
+    project,
+    iid,
+    *,
+    sha: str = "",
+    merge_commit_message: str = "",
+    remove_source_branch: bool = True,
+):
     """Merge an MR. `sha` guards against race conditions: GitLab rejects the merge if the head
     moved.
     """
-    payload = {"should_remove_source_branch": True}
+    payload = {"should_remove_source_branch": bool(remove_source_branch)}
     if sha:
         payload["sha"] = sha
     if merge_commit_message:
