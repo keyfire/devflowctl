@@ -797,3 +797,31 @@ def test_inline_rich_text_body_separates_adjacent_blocks_without_gluing():
     assert "Выдержка: Первый Второй Раз Два" in txt
     assert "ПервыйВторой" not in txt
     assert "РазДва" not in txt
+
+
+def test_check_storage_handles_headings_wrapped_in_divs_and_keeps_malformed_rejection():
+    """Valid storage pages whose top-level headings sit inside wrapper <div> blocks must not fail
+    check_storage with false mismatched-tag errors, while genuinely malformed fragments still raise.
+    """
+    wrapped = (
+        '<div class="container bs-docs-container">'
+        "<p>Вводный абзац.</p>"
+        '<div><h2><br />Содержание</h2><p><ac:structured-macro ac:name="toc" /></p></div>'
+        '<h3>Подраздел до второго заголовка</h3><p><a href="https://example.com/a/b">Один</a><br />два три.</p>'
+        "<h2>Основной раздел</h2>"
+        "<p>Четыре пять.</p>"
+        '<ac:structured-macro ac:name="expand">'
+        "<ac:rich-text-body><p>Шесть семь восемь.</p></ac:rich-text-body>"
+        "</ac:structured-macro>"
+        "</div>"
+    )
+    res = pdoc.check_storage(wrapped, strict_typography=False)
+    assert res["xml-valid"] is True
+    assert res["ok"] is True
+    by_section = {card["section"]: card for card in res["sections"]}
+    assert "Основной раздел" in by_section
+    assert by_section["Основной раздел"]["words"] == 2
+    assert by_section["Основной раздел"]["words-with-expand"] == 5
+
+    with pytest.raises(ConfigError, match="не разбирается как XML"):
+        pdoc.section_word_counts("<p><span>сломанный</p></span>")

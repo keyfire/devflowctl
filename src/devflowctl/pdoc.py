@@ -1923,9 +1923,51 @@ def _count_words_children(node: ET.Element, *, include_expand: bool, skip_info: 
     return total
 
 
+_XML_TAG_RE = re.compile(
+    r"""<(?P<close>/)?(?P<name>[A-Za-z_][\w:.-]*)(?:\s+(?:"[^"]*"|'[^']*'|[^"'<>/])*)?\s*(?P<empty>/)?>"""
+)
+
+
+def _balance_xml_fragment(storage: str) -> str:
+    """Close boundary-clipped wrapper tags in a section slice from a valid storage document.
+
+    Leaves genuinely mismatched inner tags untouched so ``parse_xml_fragment`` still raises.
+    """
+    text = storage or ""
+    masked = confluence._masked(text)
+    stack: list[str] = []
+    prepend: list[str] = []
+    for match in _XML_TAG_RE.finditer(masked):
+        name = match.group("name")
+        closing = bool(match.group("close"))
+        empty = bool(match.group("empty")) and not closing
+        if empty:
+            continue
+        if not closing:
+            stack.append(name)
+        elif stack and stack[-1] == name:
+            stack.pop()
+        elif not stack:
+            prepend.append(name)
+        else:
+            return text
+    if not prepend and not stack:
+        return text
+    prefix = "".join(f"<{tag}>" for tag in reversed(prepend))
+    suffix = "".join(f"</{tag}>" for tag in reversed(stack))
+    return prefix + text + suffix
+
+
 def section_word_counts(body_xml: str) -> tuple[int, int]:
     """Return (words_without_expand, words_with_expand) for the section body."""
-    root = parse_xml_fragment(body_xml or "")
+    raw = body_xml or ""
+    try:
+        root = parse_xml_fragment(raw)
+    except ConfigError:
+        balanced = _balance_xml_fragment(raw)
+        if balanced == raw:
+            raise
+        root = parse_xml_fragment(balanced)
     has_placeholder = any(_xml_local(el.tag) == "ac:placeholder" for el in root.iter())
     without_exp = _count_words_children(root, include_expand=False, skip_info=has_placeholder)
     with_exp = _count_words_children(root, include_expand=True, skip_info=has_placeholder)
