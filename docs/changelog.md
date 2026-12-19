@@ -13,6 +13,27 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-19 – 0.6.0
+
+### Added
+
+- **Automatic worktree lookup in `mr-create` and `task-close`.** When you run either command from
+  a checkout on another branch without pinning `--repo`, devflowctl checks `git worktree list` and
+  switches to the linked worktree already checked out on the target branch. If `--repo` points to a
+  different checkout while that branch is open in another worktree, the error now suggests retrying
+  with that worktree path instead of a failing `git worktree add` command.
+
+- **Explicit `--remove-source-branch` and `--keep-source-branch` flags.** Both `mr-create` and
+  `task-close` now accept `--remove-source-branch` to confirm the default deletion behavior and
+  `--keep-source-branch` to preserve the branch on creation and merge, skipping post-merge branch
+  cleanup. Passing both flags fails immediately before any network call.
+
+### Fixed
+
+- **Word-budget counting in sliced Confluence sections.** `confluence-publish` now balances open
+  wrapper tags when slicing storage markup into per-section fragments, preventing XML parse errors
+  on pages whose headings sit inside layout or macro wrappers.
+
 ## 2026-12-18 – 0.5.0
 
 ### Added
