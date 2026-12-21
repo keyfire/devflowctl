@@ -1820,3 +1820,185 @@ def test_cli_mr_create_auto_cloneless_from_foreign_git_cwd_vs_explicit_repo(
     assert mr_explicit["status"] == "blocked"
     assert "acme/other" in mr_explicit["message"]
     assert "acme/web-portal" in mr_explicit["message"]
+
+
+def test_short_project_flag_and_optional_ci_trace_and_artifact_positionals(tmp_path, monkeypatch, capsys):
+    """Short -p works on every command declaring --project, and CLI ci-trace [JOB] /
+    ci-artifact [PATH] accept optional positionals with pre-network conflict checks.
+    """
+    from devflowctl import gitlab
+    from fixtures import RouteTransport
+
+    parser = cli.build_parser()
+
+    # 1. Every command that accepts --project accepts -p without short-flag conflicts.
+    project_specs = [
+        spec for spec in commands.SPECS if any(opt.dest == "project" for opt in spec.arguments)
+    ]
+    assert len(project_specs) >= 25
+    required_stubs = {
+        "issue-create": ["--summary", "Demo"],
+        "task-close": ["--issue", "WEB-1"],
+        "mr-ready": ["42"],
+        "ci-artifact": ["--job", "77", "--list-paths"],
+        "repo-file": ["--path", "README.md"],
+        "ci-run": ["--ref", "main"],
+        "ci-play": ["--job", "77"],
+    }
+    for spec in project_specs:
+        argv = [spec.name, "-p", "acme/web", *required_stubs.get(spec.name, [])]
+        parsed = parser.parse_args(argv)
+        assert parsed.project == "acme/web", spec.name
+
+    # 2. Optional positional JOB on ci-trace and PATH on ci-artifact alongside -p.
+    tr_pos = parser.parse_args(["ci-trace", "-p", "acme/web", "1758389", "--errors"])
+    assert (tr_pos.project, tr_pos.job, tr_pos.errors) == ("acme/web", 1758389, True)
+    assert parser.parse_args(["ci-trace", "1758389"]).job == 1758389
+    assert parser.parse_args(["ci-trace", "--name", "build", "--pipeline", "502"]).job is None
+
+    art_pos = parser.parse_args([
+        "ci-artifact", "-p", "acme/web", "--job", "1758389", "results/summary.json", "--out", "out.json",
+    ])
+    assert (art_pos.project, art_pos.job, art_pos.path, art_pos.out) == (
+        "acme/web",
+        1758389,
+        "results/summary.json",
+        "out.json",
+    )
+    art_list = parser.parse_args(["ci-artifact", "-p", "acme/web", "--job", "1758389", "--list-paths"])
+    assert art_list.path is None and art_list.list_paths is True
+
+    # 3. Conflicts with --job / --job-id / --path / -p fail at parse time before network.
+    for bad in (
+        ["ci-pipelines", "acme/web", "-p", "other/repo"],
+        ["ci-trace", "1758389", "--job", "999"],
+        ["ci-trace", "1758389", "--job", "1758389"],
+        ["ci-trace", "1758389", "--job-id", "999"],
+        ["ci-artifact", "--job", "1758389", "a.json", "--path", "b.json", "--out", "x"],
+        ["ci-artifact", "--job", "1758389", "a.json", "--path", "a.json", "--out", "x"],
+    ):
+        with pytest.raises(SystemExit):
+            parser.parse_args(bad)
+
+    # 4. Positional PATH combined with --list-paths or --archive is refused before any HTTP call.
+    prof = tmp_path / "devflowctl.toml"
+    prof.write_text(
+        '[jira]\nbase = "https://issues.example.com"\n'
+        '[gitlab]\nbase = "https://git.example.com"\n'
+        '[confluence]\nbase = "https://wiki.example.com"\nspace = "DOCS"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    monkeypatch.setenv("GITLAB_TOKEN", "dummy-token")
+    transport = RouteTransport()
+    real_api = gitlab.api
+    monkeypatch.setattr(
+        gitlab,
+        "api",
+        lambda profile, base="", **kw: real_api(profile, base, transport=transport, **kw),
+    )
+
+    for extra_flags, expected_flag in (
+        (["--list-paths"], "--list-paths"),
+        (["--archive", "--out", str(tmp_path / "a.zip")], "--archive"),
+    ):
+        rc = cli.main([
+            "ci-artifact",
+            "--profile", str(prof),
+            "-p", "acme/web",
+            "--job", "1758389",
+            "results/summary.json",
+            *extra_flags,
+            "--quiet",
+        ])
+        assert rc == 1
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["ok"] is False and expected_flag in payload["error"]
+        assert transport.calls == []
+
+
+def test_confluence_publish_budget_exceeded_hint_cli_ru_and_en(tmp_path, monkeypatch, capsys):
+    """Budget-exceeded refusal in confluence-publish returns hint in JSON and text output
+    in both RU and EN locales without touching the network.
+    """
+    from devflowctl import i18n
+
+    prof = tmp_path / "devflowctl.toml"
+    prof.write_text(
+        '[jira]\nbase = "https://issues.example.com"\n'
+        '[gitlab]\nbase = "https://git.example.com"\n'
+        '[confluence]\nbase = "https://wiki.example.com"\nspace = "DOCS"\n'
+        '[docs.budgets]\n"Тема" = 10\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    over_md = tmp_path / "over.md"
+    over_md.write_text("## Тема\n\n" + ("слово " * 25) + "\n", encoding="utf-8", newline="\n")
+
+    try:
+        # RU JSON + stderr hint
+        rc_ru = cli.main([
+            "--lang", "ru",
+            "confluence-publish",
+            "--profile", str(prof),
+            "--from-md", str(over_md),
+            "--page", "200300",
+            "--apply",
+            "--force",
+        ])
+        assert rc_ru == 1
+        cap_ru = capsys.readouterr()
+        data_ru = json.loads(cap_ru.out)
+        assert data_ru["ok"] is False
+        assert "превышен бюджет слов" in data_ru["error"]
+        hint_ru = data_ru.get("hint", "")
+        assert "--force" in hint_ru and "expand" in hint_ru and "--budget" in hint_ru and "budget" in hint_ru
+        assert "подсказка:" in cap_ru.err and "--force" in cap_ru.err
+
+        # RU --brief text output
+        rc_ru_brief = cli.main([
+            "--lang", "ru",
+            "confluence-publish",
+            "--profile", str(prof),
+            "--from-md", str(over_md),
+            "--page", "200300",
+            "--brief",
+            "--quiet",
+        ])
+        assert rc_ru_brief == 1
+        brief_ru = capsys.readouterr().out
+        assert "подсказка:" in brief_ru and "--budget" in brief_ru
+
+        # EN JSON + --brief text output
+        rc_en = cli.main([
+            "--lang", "en",
+            "confluence-publish",
+            "--profile", str(prof),
+            "--from-md", str(over_md),
+            "--page", "200300",
+            "--apply",
+            "--force",
+        ])
+        assert rc_en == 1
+        cap_en = capsys.readouterr()
+        data_en = json.loads(cap_en.out)
+        assert data_en["ok"] is False
+        hint_en = data_en.get("hint", "")
+        assert "--force" in hint_en and "expand" in hint_en and "--budget" in hint_en and "budget" in hint_en
+        assert "does not bypass" in hint_en
+        assert "hint:" in cap_en.err and "does not bypass" in cap_en.err
+
+        rc_en_brief = cli.main([
+            "--lang", "en",
+            "confluence-publish",
+            "--profile", str(prof),
+            "--from-md", str(over_md),
+            "--page", "200300",
+            "--brief",
+            "--quiet",
+        ])
+        assert rc_en_brief == 1
+        brief_en = capsys.readouterr().out
+        assert "hint:" in brief_en and "--budget" in brief_en
+    finally:
+        i18n.set_lang(None)

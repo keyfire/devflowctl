@@ -34,7 +34,9 @@ class Option:
     """Command argument specification; `name` uses "--branch" for options or "branch" for
     positionals.
 
-    `cli_alias` adds a CLI-only named option alias for a positional argument; `alias_of`
+    `cli_alias` adds a CLI-only named option alias for a positional argument; `cli_short`
+    registers a CLI-only short flag (e.g. `-p` for `--project`) without altering MCP
+    schemas; `alias_of`
     creates a cross-surface alias targeting another argument's `dest` (mutually exclusive in
     the CLI, separate parameter in MCP/elemctl); `report_alias` maps an option to the CLI's
     global `--report` flag while remaining a handler parameter in MCP; `cli_help` overrides
@@ -56,6 +58,7 @@ class Option:
     cli_help: str = ""
     multiple: bool = False
     accepts_mapping: bool = False
+    cli_short: str = ""
 
     @property
     def is_option(self) -> bool:
@@ -463,6 +466,7 @@ def _gitlab_options(*, include_project: bool = True) -> list:
         options.append(
             Option(
                 "--project",
+                cli_short="-p",
                 help=(
                     "проект GitLab: номер или \"группа/проект\"; по умолчанию – project из "
                     "профиля, иначе remote рабочего каталога (remote другого сервера – отказ)"

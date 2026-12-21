@@ -94,7 +94,7 @@ ISSUE_CREATE = Spec(
     compact=brief.create_answer,
     compact_note=CREATE_NOTE,
     arguments=[
-        Option("--project", help="ключ проекта Jira, например WEB (не ключ задачи)", required=True),
+        Option("--project", cli_short="-p", help="ключ проекта Jira, например WEB (не ключ задачи)", required=True),
         Option("--summary", help="тема задачи", required=True),
         Option("--profile", help=PROFILE_HELP),
         Option(

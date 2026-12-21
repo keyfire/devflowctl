@@ -305,6 +305,7 @@ TASK_CLOSE = Spec(
         Option("--allow-keys", help=ALLOW_KEYS_HELP, multiple=True),
         Option(
             "--project",
+            cli_short="-p",
             help=(
                 "проект GitLab: номер или \"группа/проект\"; по умолчанию – секция проекта "
                 "в профиле, иначе remote рабочего каталога"
@@ -573,6 +574,7 @@ MR_CREATE = Spec(
         ),
         Option(
             "--project",
+            cli_short="-p",
             help=(
                 "проект GitLab: номер или \"группа/проект\"; по умолчанию – секция проекта "
                 "в профиле, иначе remote рабочего каталога"
@@ -753,6 +755,7 @@ TARGET_PUSH = Spec(
         ),
         Option(
             "--project",
+            cli_short="-p",
             help=(
                 "проект GitLab: номер или \"группа/проект\"; по умолчанию – remote рабочего "
                 "каталога"
@@ -918,6 +921,7 @@ WAIT = Spec(
         Option("--repo", default=".", help="каталог рабочего дерева ветки (по умолчанию текущий)"),
         Option(
             "--project",
+            cli_short="-p",
             help=(
                 "проект GitLab: номер или \"группа/проект\"; по умолчанию – секция проекта "
                 "в профиле, иначе remote рабочего каталога"

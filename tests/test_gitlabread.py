@@ -661,6 +661,10 @@ def test_ci_artifact_without_out_is_refused_before_any_request(tmp_path):
     assert transport.calls == []
     both = call(gitlabread.ci_artifact, transport, job=1, path="a", archive=True, out="x")
     assert both["ok"] is False and "--archive" in both["error"]
+    path_and_list = call(gitlabread.ci_artifact, transport, job=1, path="a", list_paths=True)
+    assert path_and_list["ok"] is False and "--list-paths" in path_and_list["error"]
+    archive_and_list = call(gitlabread.ci_artifact, transport, job=1, archive=True, list_paths=True)
+    assert archive_and_list["ok"] is False and "--list-paths" in archive_and_list["error"]
     neither = call(gitlabread.ci_artifact, transport, job=1, out="x")
     assert neither["ok"] is False and "--path" in neither["error"]
     assert transport.calls == []

@@ -6,7 +6,7 @@ sidebar:
   order: 4
 ---
 
-devflowctl orchestrates **GitLab REST API v4** (`/api/v4`) together with your local `git` working tree so merge requests, code-review discussions and task closures follow deterministic guardrails.
+devflowctl orchestrates **GitLab REST API v4** (`/api/v4`) together with your local `git` working tree so merge requests, code-review discussions and task closures follow deterministic guardrails. Every CLI command accepting `--project` also accepts `-p` as its short alias.
 
 ## Commands
 

@@ -193,7 +193,13 @@ CI_TRACE = Spec(
     help=CI_TRACE_HELP,
     handler=ci_trace,
     arguments=[
-        Option("--job", type=int, help="номер джобы (показывает ci-jobs; принимается и --job-id)"),
+        Option(
+            "job",
+            type=int,
+            required=False,
+            cli_alias="--job",
+            help="номер джобы (показывает ci-jobs; принимается позиционно, ключом --job или --job-id)",
+        ),
         Option("--job-id", type=int, alias_of="job", help="синоним --job: номер джобы"),
         Option(
             "--name",
@@ -350,7 +356,15 @@ CI_ARTIFACT = Spec(
     arguments=[
         Option("--job", type=int, help="номер джобы (показывает ci-jobs; принимается и --job-id)", required=True),
         Option("--job-id", type=int, alias_of="job", help="синоним --job: номер джобы"),
-        Option("--path", help="путь файла внутри артефактов, например reports/junit.xml"),
+        Option(
+            "path",
+            required=False,
+            cli_alias="--path",
+            help=(
+                "путь файла внутри артефактов, например reports/junit.xml "
+                "(принимается позиционно или ключом --path)"
+            ),
+        ),
         Option("--archive", type=bool, help="весь архив артефактов (zip) вместо одного файла"),
         Option(
             "--list-paths",
@@ -606,9 +620,10 @@ CI_PIPELINES = Spec(
             "project",
             required=False,
             cli_alias="--project",
+            cli_short="-p",
             help=(
                 "проект GitLab: номер или \"группа/проект\" (принимается позиционно или "
-                "ключом --project; по умолчанию – project из профиля, иначе remote рабочего "
+                "ключом --project / -p; по умолчанию – project из профиля, иначе remote рабочего "
                 "каталога; remote другого сервера – отказ)"
             ),
         ),

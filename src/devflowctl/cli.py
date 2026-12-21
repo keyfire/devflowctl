@@ -279,8 +279,9 @@ def _add_aliased_positional(parser, option, extra_aliases=()):
     alias = {"help": f"то же, что позиционный аргумент {option.name}"}
     if option.multiple:
         alias.update(action="append", help=f"{alias['help']} {MULTIPLE_HELP}")
+    flag_names = [option.cli_short, option.cli_alias] if getattr(option, "cli_short", "") else [option.cli_alias]
     group.add_argument(
-        option.cli_alias,
+        *flag_names,
         dest=option.dest,
         type=option.type,
         choices=list(option.choices) or None,
@@ -468,7 +469,8 @@ def build_parser() -> argparse.ArgumentParser:
                 group = child.add_mutually_exclusive_group(required=option.required)
                 kwargs = _argument_kwargs(option)
                 kwargs.pop("required", None)
-                group.add_argument(option.name, **kwargs)
+                opt_names = [option.cli_short, option.name] if getattr(option, "cli_short", "") else [option.name]
+                group.add_argument(*opt_names, **kwargs)
                 for extra in extras:
                     extra_kwargs = {
                         "dest": option.dest,
@@ -481,7 +483,8 @@ def build_parser() -> argparse.ArgumentParser:
                         extra_kwargs["action"] = "append"
                     group.add_argument(extra.name, **extra_kwargs)
             else:
-                child.add_argument(option.name, **_argument_kwargs(option))
+                opt_names = [option.cli_short, option.name] if getattr(option, "cli_short", "") else [option.name]
+                child.add_argument(*opt_names, **_argument_kwargs(option))
         _add_ignored(child, spec)
         _add_global(child, suppress=True)
         child.set_defaults(spec=spec)

@@ -65,6 +65,18 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "плагин {source} пропущен: {error}",
         "en": "plugin {source} skipped: {error}",
     },
+    "publish.budget-hint": {
+        "ru": (
+            "--force не снимает проверку бюджета слов: сожмите раздел, уберите "
+            "подробности в сворачиваемый блок expand или явно задайте предел через "
+            '--budget "Раздел=N" (параметр budget в MCP).'
+        ),
+        "en": (
+            "--force does not bypass the word-budget check: tighten the section, move "
+            "details into an expand block, or raise the limit explicitly with "
+            '--budget "Section=N" (budget in MCP).'
+        ),
+    },
 }
 
 COMMAND_EN: dict[str, str] = {

@@ -23,7 +23,7 @@ import re
 
 from .errors import ConfigError, TransportError
 
-from . import confluence, jira, jiramarkup, pdoc, workflow
+from . import confluence, i18n, jira, jiramarkup, pdoc, workflow
 from .httpjson import read_text, save_bytes, save_json, save_text
 from .taskclose import need_profile
 
@@ -990,6 +990,7 @@ def doc_new(
                 **report,
                 "ok": False,
                 "error": "превышен бюджет слов: " + "; ".join(doc_chk["budget-problems"]),
+                "hint": i18n.t("publish.budget-hint"),
             }
 
     if jira_client is None:

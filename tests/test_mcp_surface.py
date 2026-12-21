@@ -199,13 +199,23 @@ def test_mcp_aliases_schema_and_conflict_checks(tmp_path):
         assert "issue" not in (schema.get("required") or ())
     assert "file" in mcp_server.tool_input_schema(tools["issue_comment"])["properties"]
 
-    # Optional CLI positionals on ci-jobs and ci-pipelines keep MCP schemas intact.
+    # Optional CLI positionals on ci-jobs, ci-pipelines, ci-trace, and ci-artifact
+    # and short -p flag keep MCP schemas intact.
     jobs_schema = mcp_server.tool_input_schema(tools["ci_jobs"])
     assert "pipeline" in jobs_schema["properties"] and "pipeline_id" in jobs_schema["properties"]
     assert "pipeline" not in (jobs_schema.get("required") or ())
+    assert "p" not in jobs_schema["properties"]
     pipelines_schema = mcp_server.tool_input_schema(tools["ci_pipelines"])
-    assert "project" in pipelines_schema["properties"]
+    assert "project" in pipelines_schema["properties"] and "p" not in pipelines_schema["properties"]
     assert "project" not in (pipelines_schema.get("required") or ())
+    trace_schema = mcp_server.tool_input_schema(tools["ci_trace"])
+    assert {"job", "job_id", "project"} <= set(trace_schema["properties"])
+    assert "p" not in trace_schema["properties"]
+    assert "job" not in (trace_schema.get("required") or ())
+    artifact_schema = mcp_server.tool_input_schema(tools["ci_artifact"])
+    assert {"job", "job_id", "path", "project"} <= set(artifact_schema["properties"])
+    assert "p" not in artifact_schema["properties"]
+    assert "path" not in (artifact_schema.get("required") or ())
 
     # Unified CI aliases and ci_artifact path_prefix are exposed in MCP tool schemas.
     for name in ("ci_retry", "ci_cancel"):
@@ -606,3 +616,49 @@ def test_mcp_exposes_new_aliases_and_rejects_conflicts_before_network(tmp_path):
         _run(server.call_tool("confluence_get", {"page": "200156", "out": "a.html", "save": "b.html"}))
     )
     assert err_conf["ok"] is False and "save=b.html" in err_conf["error"]
+
+
+def test_mcp_confluence_publish_budget_exceeded_returns_hint_in_ru_and_en(tmp_path):
+    """MCP confluence_publish preserves the word-budget hint in both compact and full responses
+    and respects RU/EN locale settings.
+    """
+    from devflowctl import i18n
+
+    prof = tmp_path / "devflowctl.toml"
+    prof.write_text(
+        '[jira]\nbase = "https://issues.example.com"\n'
+        '[gitlab]\nbase = "https://git.example.com"\n'
+        '[confluence]\nbase = "https://wiki.example.com"\nspace = "DOCS"\n'
+        '[docs.budgets]\n"Тема" = 10\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    over_md = tmp_path / "over.md"
+    over_md.write_text("## Тема\n\n" + ("слово " * 25) + "\n", encoding="utf-8", newline="\n")
+
+    try:
+        for lang, expected_phrase in (("ru", "не снимает проверку бюджета"), ("en", "does not bypass")):
+            i18n.set_lang(lang)
+            server = mcp_server.create_server(default_profile=str(prof))
+            for full_flag in (False, True):
+                res = mcp_server.call_result_dict(
+                    _run(
+                        server.call_tool(
+                            "confluence_publish",
+                            {
+                                "from_md": str(over_md),
+                                "page": "200300",
+                                "apply": True,
+                                "force": True,
+                                "full": full_flag,
+                            },
+                        )
+                    )
+                )
+                assert res["ok"] is False
+                assert "превышен бюджет слов" in res["error"]
+                hint = res.get("hint", "")
+                assert expected_phrase in hint
+                assert "--force" in hint and "expand" in hint and "--budget" in hint and "budget" in hint
+    finally:
+        i18n.set_lang(None)

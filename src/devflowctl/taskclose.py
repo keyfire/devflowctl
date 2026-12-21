@@ -44,7 +44,7 @@ from .errors import (
     interruption_words,
 )
 
-from . import cirules, confluence, gitlab, jira, vcs, workflow
+from . import cirules, confluence, gitlab, i18n, jira, vcs, workflow
 from .httpjson import read_text, save_json
 
 STEPS = ("mr", "pipeline", "merge", "jira")
@@ -8513,6 +8513,7 @@ def _page_publish(
             **report,
             "ok": False,
             "error": "превышен бюджет слов: " + "; ".join(doc_chk["budget-problems"]),
+            "hint": i18n.t("publish.budget-hint"),
         }
     if section and not page_id:
         return {

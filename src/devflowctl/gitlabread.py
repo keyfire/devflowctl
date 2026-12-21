@@ -1184,6 +1184,16 @@ def ci_artifact(
             "--path и --archive вместе не имеют смысла: либо один файл из артефактов, "
             "либо весь архив"
         )
+    if list_paths and wanted:
+        return reader.refuse(
+            "--path и --list-paths вместе не имеют смысла: либо один файл из артефактов, "
+            "либо перечень путей (для фильтрации по префиксу используйте --path-prefix)"
+        )
+    if list_paths and archive:
+        return reader.refuse(
+            "--archive и --list-paths вместе не имеют смысла: либо весь архив, "
+            "либо перечень путей внутри артефактов"
+        )
     if raw_prefix and not list_paths:
         return reader.refuse("--path-prefix используется только вместе с --list-paths")
     if not archive and not wanted and not list_paths:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .. import brief, pdoc, searchops, taskclose, taskstart
+from .. import brief, i18n, pdoc, searchops, taskclose, taskstart
 from .common import (
     BUDGET_HELP,
     CONFLUENCE_SEARCH_NOTE,
@@ -621,6 +621,9 @@ def confluence_publish(
     )
     if report.get("warning"):
         runtime.say(f"warning: {report['warning']}")
+    if report.get("hint"):
+        label = "hint" if i18n.get_lang() == "en" else "подсказка"
+        runtime.say(f"{label}: {report['hint']}")
     return report
 
 

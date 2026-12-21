@@ -394,6 +394,7 @@ def test_doc_new_and_publish_refuse_budget_excess_before_any_network_request(tmp
     )
     assert r_new["ok"] is False
     assert "превышен бюджет слов" in r_new["error"]
+    assert "--force" in r_new.get("hint", "") and "--budget" in r_new.get("hint", "")
     assert r_new["doc-check"]["sections"][0] == {
         "section": "Тема",
         "words": 115,
@@ -414,6 +415,7 @@ def test_doc_new_and_publish_refuse_budget_excess_before_any_network_request(tmp
     )
     assert r_pub["ok"] is False
     assert "115 слов без expand при бюджете 100" in r_pub["error"]
+    assert "--force" in r_pub.get("hint", "") and "expand" in r_pub.get("hint", "") and "--budget" in r_pub.get("hint", "")
     assert empty_tr.calls == []
 
 

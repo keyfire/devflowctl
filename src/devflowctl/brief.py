@@ -11,7 +11,7 @@ offline unit testing.
 
 from __future__ import annotations
 
-from . import jira, workflow
+from . import i18n, jira, workflow
 from .taskclose import OK_STATUSES, asleep_words, merged_target_words
 
 #: Indentation for step details printed beneath their step line, not in place of it.
@@ -24,6 +24,7 @@ STATUS_WIDTH = 8
 #: ordered from primary to auxiliary; absent fields are omitted.
 PLAIN_KEYS = (
     ("error", "ошибка"),
+    ("hint", "подсказка"),
     ("status", "состояние"),
     ("message", "сообщение"),
     ("warning", "внимание"),
@@ -528,7 +529,8 @@ def _plain(report: dict, name: str) -> list:
             value = value.get("key") or value.get("id") or value.get("url")
         if value in (None, "", [], {}):
             continue
-        rows.append(f"{title}: {_one_line(value)}")
+        label = ("hint" if i18n.get_lang() == "en" else title) if key == "hint" else title
+        rows.append(f"{label}: {_one_line(value)}")
     if isinstance(report.get("attachments"), list) and report["attachments"]:
         rows.append(f"вложения: {len(report['attachments'])}")
         for item in report["attachments"]:
@@ -1991,7 +1993,7 @@ def publish_answer(report, name: str = "") -> dict:
     """
     if not isinstance(report, dict):
         return report
-    answer = _kept(report, KEEP_ALWAYS + ("mode", "status", "message", "needs", "error", "warning"))
+    answer = _kept(report, KEEP_ALWAYS + ("mode", "status", "message", "needs", "error", "hint", "warning"))
     result = report.get("result") or {}
     current = report.get("current") or {}
     page = _publish_page(report.get("page"), result, current)

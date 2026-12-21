@@ -6,16 +6,16 @@ sidebar:
   order: 5
 ---
 
-CI and repository commands work against **GitLab REST API v4** without requiring a local clone of the repository (`--project <id-or-group/project>`). Pipeline control commands (`ci-run`, `ci-retry`, `ci-cancel`, `ci-play`) and package file deletion follow the same dry-run-by-default contract (`--apply` to execute).
+CI and repository commands work against **GitLab REST API v4** without requiring a local clone of the repository (`--project` / `-p <id-or-group/project>`). Pipeline control commands (`ci-run`, `ci-retry`, `ci-cancel`, `ci-play`) and package file deletion follow the same dry-run-by-default contract (`--apply` to execute).
 
 ## Commands
 
 | Command | Purpose |
 |---|---|
-| `ci-pipelines` | List pipelines of a project (optionally positional `[PROJECT]` or `--project`) or merge request (`--mr`) with branch (`--ref`), `--status`, `--source` and `--sha` filters. |
+| `ci-pipelines` | List pipelines of a project (optionally positional `[PROJECT]`, `--project` or `-p`) or merge request (`--mr`) with branch (`--ref`), `--status`, `--source` and `--sha` filters. |
 | `ci-jobs` | List jobs of a pipeline selected positionally (`[PIPELINE]`), by `--pipeline` / `--pipeline-id`, `--mr` (its current head pipeline) or `--branch` (latest pipeline on that branch), with optional `--failed`. |
-| `ci-trace` | Read and analyze a job log: stripped ANSI escape codes, `--tail` / `--head`, `--errors` extraction, `--grep` regex search with context lines and GitLab section timing breakdown (`--sections`). |
-| `ci-artifact` | Download a single artifact file (`--path`) or the entire job artifact archive (`--archive`, `--out`), or list archive paths (`--list-paths`) with optional `--path-prefix` filtering; accepts `--job` or `--job-id`. |
+| `ci-trace` | Read and analyze a job log (positional `[JOB]`, `--job` / `--job-id`, or `--name`): stripped ANSI escape codes, `--tail` / `--head`, `--errors` extraction, `--grep` regex search with context lines and GitLab section timing breakdown (`--sections`). |
+| `ci-artifact` | Download a single artifact file (positional `[PATH]` or `--path`) or the entire job artifact archive (`--archive`, `--out`), or list archive paths (`--list-paths`) with optional `--path-prefix` filtering; accepts `--job` or `--job-id`. |
 | `ci-run` | Start a new pipeline on `--ref` with optional `--var KEY=VALUE` variables (dry-run by default, executes with `--apply`). |
 | `ci-retry` | Retry a failed or canceled job (`--job` / `--job-id`) or pipeline (`--pipeline` / `--pipeline-id`) (dry-run by default). |
 | `ci-cancel` | Cancel a running pipeline (`--pipeline` / `--pipeline-id`) or job (`--job` / `--job-id`) (dry-run by default). |

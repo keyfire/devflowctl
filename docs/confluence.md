@@ -64,4 +64,4 @@ devflowctl doc-cp 200156 --cp 1 --status PASSED --attempts +1 --issue WEB-42 --a
 
 ### Page ownership and optimistic locking
 
-When updating an existing page, devflowctl checks `--base-version` against the current server version to prevent lost updates. Writing to a page authored by another user (and not linked to `--issue`) is refused unless `--force` is explicitly provided.
+When updating an existing page, devflowctl checks `--base-version` against the current server version to prevent lost updates. Writing to a page authored by another user (and not linked to `--issue`) is refused unless `--force` is explicitly provided. Note that `--force` does not bypass section word-budget checks: when a section exceeds its budget, `confluence-publish` and MCP `confluence_publish` return a `hint` explaining how to tighten the text, move details into an `expand` block, or raise the limit via `--budget "Section=N"` (`budget` in MCP).
