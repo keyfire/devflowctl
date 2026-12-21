@@ -267,3 +267,65 @@ def test_field_choice_expands_valid_comma_list_and_suggests_close_matches():
     assert "повторяйте имя через \"&\"" in refusal_bad
     assert "102 Технический долг" in refusal_bad
     assert "последние 8 из 22" not in refusal_bad
+
+
+def test_field_value_prefers_allowed_values_id_for_by_name_kinds():
+    """Localized allowedValues entries resolve to {"id": ...} across BY_NAME_KINDS while falling
+    back to {"name": ...} when allowedValues is absent or lacks an ID.
+    """
+    priority_meta = {
+        "name": "Приоритет",
+        "schema": {"type": "priority", "system": "priority"},
+        "allowedValues": [
+            {"id": "1", "name": "Блокирующий"},
+            {"id": "3", "name": "Основной"},
+            {"id": "4", "name": "Незначительный"},
+        ],
+    }
+    assert jira.field_value(priority_meta, "Основной") == {"id": "3"}
+    assert jira.field_value(priority_meta, "  Основной  ") == {"id": "3"}
+    assert jira.field_value(priority_meta, "основной") == {"id": "3"}
+    assert jira.field_value(priority_meta, "3") == {"id": "3"}
+    assert jira.field_value(priority_meta, 3) == {"id": "3"}
+
+    security_meta = {
+        "name": "Уровень безопасности",
+        "schema": {"type": "securitylevel"},
+        "allowedValues": [{"id": "10200", "value": "Внутренний"}],
+    }
+    assert jira.field_value(security_meta, "внутренний") == {"id": "10200"}
+
+    components_meta = {
+        "name": "Компоненты",
+        "schema": {"type": "array", "items": "component"},
+        "allowedValues": [
+            {"id": "10001", "name": "Подсистема отчетов"},
+            {"id": "10003", "name": "Технический долг"},
+            {"id": "10005", "name": "Сервис, биллинг"},
+        ],
+    }
+    assert jira.field_value(
+        components_meta, ["Подсистема отчетов", "10003", "сервис, биллинг"]
+    ) == [{"id": "10001"}, {"id": "10003"}, {"id": "10005"}]
+
+    # Fallbacks: no allowedValues, empty allowedValues, or matched entry without "id".
+    assert jira.field_value({"schema": {"type": "priority"}}, "Major") == {"name": "Major"}
+    assert jira.field_value(
+        {"schema": {"type": "priority"}, "allowedValues": []}, "Major"
+    ) == {"name": "Major"}
+    assert jira.field_value(
+        {"schema": {"type": "priority"}, "allowedValues": [{"name": "Основной"}]}, "Основной"
+    ) == {"name": "Основной"}
+
+    # Exact case wins over case-insensitive collision; ambiguous casefold falls back safely.
+    colliding_meta = {
+        "name": "Версия",
+        "schema": {"type": "version"},
+        "allowedValues": [
+            {"id": "10", "name": "Alpha"},
+            {"id": "11", "name": "ALPHA"},
+        ],
+    }
+    assert jira.field_value(colliding_meta, "Alpha") == {"id": "10"}
+    assert jira.field_value(colliding_meta, "ALPHA") == {"id": "11"}
+    assert jira.field_value(colliding_meta, "alpha") == {"name": "alpha"}

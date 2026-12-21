@@ -549,7 +549,7 @@ def test_screen_field_is_set_by_its_name_and_goes_into_the_body():
         {"id": VERSIONS_FIELD, "name": "Затронуты версии", "value": "1.1.57"}
     ]
     sent = [call for call in transport.calls if call["method"] == "POST"][0]["data"]
-    assert b'"versions": [{"name": "1.1.57"}]' in sent
+    assert b'"versions": [{"id": "10502"}]' in sent
 
 
 def test_screen_field_is_accepted_by_its_identifier_too():
@@ -2999,7 +2999,7 @@ def test_components_comma_separated_valid_values_are_expanded_and_verified():
     assert comp_entry["value"] == ["Подсистема отчетов", "Технический долг"]
     posts = [call for call in transport.calls if call["method"] == "POST"]
     sent = json.loads(posts[0]["data"])["fields"]["components"]
-    assert sent == [{"name": "Подсистема отчетов"}, {"name": "Технический долг"}]
+    assert sent == [{"id": "10001"}, {"id": "10003"}]
 
 
 def test_component_name_containing_literal_comma_is_not_split():
@@ -3540,3 +3540,152 @@ def test_update_failed_transition_resolves_offscreen_field_via_editmeta_and_fiel
     assert by_id["customfield_19999"]["on-screen"] is False
     assert "Порядок выкладки" in report["error"] and "Связанный релиз" in report["error"]
     assert "11002 Не требуется" in report["error"]
+
+
+def _createmeta_with_localized_priority():
+    priority_meta = {
+        "name": "Приоритет",
+        "required": False,
+        "schema": {"type": "priority", "system": "priority"},
+        "allowedValues": [
+            {"id": "1", "name": "Блокирующий"},
+            {"id": "3", "name": "Основной"},
+            {"id": "4", "name": "Незначительный"},
+        ],
+    }
+    return {
+        "projects": [
+            {
+                "id": "10105",
+                "key": "APP",
+                "name": "Сервис Управления",
+                "issuetypes": [
+                    {
+                        "id": "1",
+                        "name": "Ошибка",
+                        "subtask": False,
+                        "fields": {**BUG_FIELDS, "priority": priority_meta},
+                    }
+                ],
+            }
+        ]
+    }
+
+
+def test_issue_create_localized_priority_sends_id_and_verifies_by_name_and_id():
+    """Jira Server/DC createmeta returns localized priority names in allowedValues while rejecting
+    {"name": "<localized>"} on POST /issue; issue_create sends {"id": "..."} and verifies read-back
+    for exact name, case-insensitive name, and direct ID inputs.
+    """
+    meta = _createmeta_with_localized_priority()
+    planned = taskstart.issue_create(
+        "Тема",
+        profile=FULL_CONTOUR,
+        project="APP",
+        type_name="Ошибка",
+        field_pairs="versions=1.1.57&priority=Основной",
+        client=jira_api(jira_routes(meta)),
+    )
+    assert planned["ok"] is True and planned["status"] == "planned"
+    assert planned["allowed-values"]["priority"]["allowed"] == [
+        "Блокирующий",
+        "Основной",
+        "Незначительный",
+    ]
+    prio_plan = next(f for f in planned["screen-fields"] if f["id"] == "priority")
+    assert prio_plan == {"id": "priority", "name": "Приоритет", "value": "Основной"}
+
+    created_back = {
+        "key": "WEB-35",
+        "fields": {
+            "summary": "Тема",
+            "issuetype": {"id": "1", "name": "Ошибка"},
+            "versions": [{"id": "10502", "name": "1.1.57"}],
+            "priority": {"id": "3", "name": "Основной"},
+        },
+    }
+    for given_spec in ("priority=Основной", "priority=основной", "Приоритет=3"):
+        transport = jira_routes(meta, issue=created_back, created=CREATED_ISSUE)
+        report = taskstart.issue_create(
+            "Тема",
+            profile=FULL_CONTOUR,
+            project="APP",
+            type_name="Ошибка",
+            field_pairs=f"versions=1.1.57&{given_spec}",
+            apply=True,
+            client=jira_api(transport),
+        )
+        assert report["ok"] is True and report["verified"] is True, report
+        assert report["fields"]["Приоритет"] == "Основной"
+        prio_entry = next(f for f in report["screen-fields"] if f["id"] == "priority")
+        assert prio_entry == {"id": "priority", "name": "Приоритет", "value": "Основной"}
+        posts = [call for call in transport.calls if call["method"] == "POST"]
+        payload = json.loads(posts[0]["data"])["fields"]
+        assert payload["priority"] == {"id": "3"}
+
+    # Negative control: read-back still catches when Jira stored a different priority.
+    wrong_back = {
+        **created_back,
+        "fields": {**created_back["fields"], "priority": {"id": "4", "name": "Незначительный"}},
+    }
+    mismatch_transport = jira_routes(meta, issue=wrong_back, created=CREATED_ISSUE)
+    mismatch = taskstart.issue_create(
+        "Тема",
+        profile=FULL_CONTOUR,
+        project="APP",
+        type_name="Ошибка",
+        field_pairs="versions=1.1.57&priority=3",
+        apply=True,
+        client=jira_api(mismatch_transport),
+    )
+    assert mismatch["ok"] is False and mismatch["verified"] is False
+    assert "Приоритет" in mismatch["error"] and "Основной" in mismatch["error"]
+
+
+def test_issue_update_localized_priority_by_name_and_id_sends_id_and_verifies():
+    """issue_update resolves localized editmeta allowedValues to {"id": ...} on PUT /issue/<key>
+    and verifies the re-read object cleanly.
+    """
+    editmeta = {
+        "fields": {
+            "priority": {
+                "name": "Приоритет",
+                "operations": ["set"],
+                "schema": {"type": "priority", "system": "priority"},
+                "allowedValues": [
+                    {"id": "2", "name": "Критический"},
+                    {"id": "3", "name": "Основной"},
+                ],
+            }
+        }
+    }
+    after = {
+        **ISSUE_NEW,
+        "fields": {**ISSUE_NEW["fields"], "priority": {"id": "3", "name": "Основной"}},
+    }
+    for given_spec in ("Приоритет=Основной", "priority=3"):
+        transport = _update_routes(ISSUE_NEW, after, editmeta=editmeta)
+        report = taskstart.issue_update(
+            "WEB-35",
+            fields=given_spec,
+            profile=FULL_CONTOUR,
+            apply=True,
+            client=jira_api(transport),
+        )
+        assert report["ok"] is True and report["status"] == "updated", report
+        [write] = [call for call in transport.calls if call["method"] == "PUT"]
+        assert json.loads(write["data"]) == {"fields": {"priority": {"id": "3"}}}
+
+    wrong_after = {
+        **ISSUE_NEW,
+        "fields": {**ISSUE_NEW["fields"], "priority": {"id": "4", "name": "Незначительный"}},
+    }
+    bad_transport = _update_routes(ISSUE_NEW, wrong_after, editmeta=editmeta)
+    bad_report = taskstart.issue_update(
+        "WEB-35",
+        fields="priority=3",
+        profile=FULL_CONTOUR,
+        apply=True,
+        client=jira_api(bad_transport),
+    )
+    assert bad_report["ok"] is False and bad_report["status"] == "mismatch"

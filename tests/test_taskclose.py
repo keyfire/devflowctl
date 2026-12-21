@@ -8048,7 +8048,10 @@ def test_mr_create_mcp_budget_caps_wait_and_returns_continuation_hint(work):
         clock=lambda: now["t"],
     )
 
-    assert report["ok"] is False
+    assert report["ok"] is True
+    assert report["pending"] is True
+    assert report["mcp-wait-capped"] is True
+    assert report["mcp-wait-budget"] == 120
     assert report["stopped-at"] == "pipeline"
     # Total wait time stays within the 120s MCP budget (the final sleep is capped to the
     # remaining time).
@@ -8067,6 +8070,53 @@ def test_mr_create_mcp_budget_caps_wait_and_returns_continuation_hint(work):
     assert open_mr["web_url"] in report["next"]
     # The CLI resume command keeps the standard timeout rather than the capped 120s budget.
     assert "--pipeline-timeout 120" not in report["next"]
+    compact = brief.procedure_answer(report, "mr-create")
+    assert compact["ok"] is True
+    assert compact["pending"] is True
+    assert compact["mcp-wait-capped"] is True
+    assert compact["mcp-wait-budget"] == 120
+
+    # A regular user timeout without mcp_budget still fails with ok=False and no pending flag.
+    now_regular = {"t": 0.0}
+    regular = taskclose.mr_create(
+        "feat/mcp-cap",
+        profile=CONTOUR,
+        repo=str(work),
+        project="4242",
+        target="master",
+        title="Тест лимита MCP",
+        apply=True,
+        poll=25,
+        pipeline_timeout=50,
+        gitlab_client=gitlab_api(gl),
+        sleep=lambda sec: now_regular.__setitem__("t", now_regular["t"] + sec),
+        clock=lambda: now_regular["t"],
+    )
+    assert regular["ok"] is False
+    assert "pending" not in regular
+    assert "mcp-wait-capped" not in regular
+    assert regular["stopped-at"] == "pipeline"
+
+    # An explicit --pipeline-timeout smaller than mcp_budget also expires naturally (ok=False).
+    now_short = {"t": 0.0}
+    short_timeout = taskclose.mr_create(
+        "feat/mcp-cap",
+        profile=CONTOUR,
+        repo=str(work),
+        project="4242",
+        target="master",
+        title="Тест лимита MCP",
+        apply=True,
+        poll=25,
+        pipeline_timeout=50,
+        mcp_budget=120,
+        gitlab_client=gitlab_api(gl),
+        sleep=lambda sec: now_short.__setitem__("t", now_short["t"] + sec),
+        clock=lambda: now_short["t"],
+    )
+    assert short_timeout["ok"] is False
+    assert "pending" not in short_timeout
+    assert "mcp-wait-capped" not in short_timeout
 
 
 def test_mr_create_wrong_branch_refuses_with_worktree_hint_in_error_and_next(work):

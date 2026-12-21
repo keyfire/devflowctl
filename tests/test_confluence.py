@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from devflowctl import brief, cli, commands, confluence, taskclose
+from devflowctl import brief, cli, commands, confluence, i18n, taskclose
 from devflowctl.errors import ConfigError
 from devflowctl.httpjson import HttpResponse, JsonApi
 
@@ -2550,24 +2550,33 @@ def test_page_publish_message_works_with_section_and_from_md(tmp_path):
     assert json.loads(put["data"].decode("utf-8"))["version"] == {"number": 5, "message": comment}
 
 
-def test_page_publish_message_on_create_is_refused_before_network(tmp_path):
-    transport = RouteTransport()
-    refused = taskclose.page_publish(
-        prepared(tmp_path),
+def test_page_publish_message_on_create_is_ignored_with_warning(tmp_path):
+    source = prepared(tmp_path)
+    dry_transport = (
+        RouteTransport()
+        .add("GET", "/content/200053", 200, {**PAGE, "id": "200053"})
+        .add("GET", "/content?", 200, {"results": []})
+    )
+    planned = taskclose.page_publish(
+        source,
         profile=CONTOUR,
         title="Новая страница",
         parent="200053",
         message="Первая версия",
-        client=client(transport),
+        client=client(dry_transport),
     )
-    assert refused["ok"] is False
-    assert "--message" in refused["error"] and "--page" in refused["error"]
-    assert refused["version-message"] == "Первая версия"
-    assert transport.calls == []
+    assert planned["ok"] is True and planned["status"] == "planned"
+    assert "version-message" not in planned
+    assert "--message" in planned["version-message-ignored"]
+    assert "--page" in planned["version-message-ignored"]
+    planned_ans = brief.publish_answer(planned, "confluence-publish")
+    assert planned_ans["version-message-ignored"] == planned["version-message-ignored"]
+    assert "version-message" not in planned_ans
+    planned_text = brief.text(planned, "confluence-publish")
+    assert f"внимание: {planned['version-message-ignored']}" in planned_text
 
-    # A whitespace-only message is treated as unset and does not block page creation.
     saved = {**PAGE, "id": "700", "title": "Новая страница", "version": {"number": 1}}
-    create_transport = (
+    apply_transport = (
         RouteTransport()
         .add("GET", "/content/200053", 200, {**PAGE, "id": "200053"})
         .add("GET", "/content?", 200, {"results": []})
@@ -2575,15 +2584,76 @@ def test_page_publish_message_on_create_is_refused_before_network(tmp_path):
         .add("GET", "/content/700", 200, saved)
     )
     created = taskclose.page_publish(
-        prepared(tmp_path),
+        source,
+        profile=CONTOUR,
+        title="Новая страница",
+        parent="200053",
+        message="Первая версия",
+        apply=True,
+        client=client(apply_transport),
+    )
+    assert created["ok"] is True, created
+    assert "version-message" not in created
+    assert "--message" in created["version-message-ignored"]
+    post_call = next(c for c in apply_transport.calls if c["method"] == "POST")
+    post_payload = json.loads(post_call["data"].decode("utf-8"))
+    assert "version" not in post_payload
+    created_ans = brief.publish_answer(created, "confluence-publish")
+    assert created_ans["version-message-ignored"] == created["version-message-ignored"]
+    assert "version-message" not in created_ans
+    assert f"внимание: {created['version-message-ignored']}" in brief.text(
+        created, "confluence-publish"
+    )
+
+    try:
+        i18n.set_lang("en")
+        en_planned = taskclose.page_publish(
+            source,
+            profile=CONTOUR,
+            title="Новая страница",
+            parent="200053",
+            message="Initial version",
+            client=client(dry_transport),
+        )
+        en_text = brief.text(en_planned, "confluence-publish")
+        assert "warning: --message" in en_text
+    finally:
+        i18n.set_lang(None)
+
+    # --base-version without --page remains a strict error before any network call.
+    strict_transport = RouteTransport()
+    refused_base = taskclose.page_publish(
+        source,
+        profile=CONTOUR,
+        title="Новая страница",
+        parent="200053",
+        base_version="3",
+        client=client(strict_transport),
+    )
+    assert refused_base["ok"] is False
+    assert "--base-version" in refused_base["error"]
+    assert strict_transport.calls == []
+
+    # A whitespace-only message is treated as unset and produces no ignored warning.
+    blank_transport = (
+        RouteTransport()
+        .add("GET", "/content/200053", 200, {**PAGE, "id": "200053"})
+        .add("GET", "/content?", 200, {"results": []})
+        .add("POST", "/content", 200, {"id": "700"})
+        .add("GET", "/content/700", 200, saved)
+    )
+    created_blank = taskclose.page_publish(
+        source,
         profile=CONTOUR,
         title="Новая страница",
         parent="200053",
         message="   ",
         apply=True,
-        client=client(create_transport),
+        client=client(blank_transport),
     )
-    assert created["ok"] is True and "version-message" not in created
+    assert created_blank["ok"] is True
+    assert "version-message" not in created_blank
+    assert "version-message-ignored" not in created_blank
 
 
 def test_confluence_publish_cli_accepts_message_option():

@@ -96,18 +96,42 @@ def _allowed_preview(screen: dict, field_ids, *, limit: int = ALLOWED_PREVIEW_LI
     return preview
 
 
-def _normalize_allowed_input(meta: dict, value):
-    """Expand a comma-separated value like `"A,B"` into a list if every part is in `allowedValues`.
-    """
+def _expand_allowed_input(meta: dict, value):
+    """Expand a comma-separated value like `"A,B"` into a list if every part matches `allowedValues`."""
     allowed = jira.allowed_values(meta)
     if not allowed:
         return value
+    allowed_set = set(allowed)
     was_list = isinstance(value, (list, tuple))
     items = list(value) if was_list else [value]
-    expanded = jira.expand_array_values(meta, items, match_fn=lambda one: one in allowed)
+    expanded = jira.expand_array_values(
+        meta,
+        items,
+        match_fn=lambda one: jira.allowed_item(meta, one) is not None or one in allowed_set,
+    )
     if was_list or len(expanded) > 1:
         return expanded
     return expanded[0] if expanded else value
+
+
+def _canonical_allowed_token(meta: dict, token):
+    matched = jira.allowed_item(meta, token)
+    if matched is None:
+        return token
+    canonical = jira.allowed_canonical(matched)
+    return canonical or token
+
+
+def _normalize_allowed_input(meta: dict, value):
+    """Expand comma-separated array inputs and normalize IDs or case variants to canonical display
+    names from `allowedValues` so reports and read-back checks compare human-readable labels.
+    """
+    if not jira.allowed_values(meta):
+        return value
+    expanded = _expand_allowed_input(meta, value)
+    if isinstance(expanded, list):
+        return [_canonical_allowed_token(meta, one) for one in expanded]
+    return _canonical_allowed_token(meta, expanded)
 
 
 def _prepared(meta: dict, value, field: dict) -> object:
@@ -115,13 +139,29 @@ def _prepared(meta: dict, value, field: dict) -> object:
     because checkbox fields silently accept arbitrary strings).
     """
     allowed = jira.allowed_values(meta)
-    normalized = _normalize_allowed_input(meta, value)
-    values = list(normalized) if isinstance(normalized, (list, tuple)) else [normalized]
-    unknown = [str(one).strip() for one in values if str(one).strip() not in allowed]
-    if allowed and unknown:
+    if not allowed:
+        return jira.field_value(meta, value)
+    allowed_set = set(allowed)
+    is_valid = lambda one: jira.allowed_item(meta, one) is not None or str(one).strip() in allowed_set
+    expanded = _expand_allowed_input(meta, value)
+    raw_values = list(expanded) if isinstance(expanded, (list, tuple)) else [expanded]
+    unknown = [str(one).strip() for one in raw_values if not is_valid(one)]
+    if unknown:
         raise ConfigError(
-            jira.invalid_allowed_error(meta, unknown, field_name=field["name"], with_ids=False)
+            jira.invalid_allowed_error(
+                meta, unknown, field_name=field["name"], with_ids=False, match_fn=is_valid
+            )
         )
+    schema = (meta or {}).get("schema") or {}
+    kind = schema.get("type")
+    target_kind = schema.get("items") if kind == "array" else kind
+    if target_kind in jira.BY_NAME_KINDS:
+        return jira.field_value(meta, expanded)
+    normalized = (
+        [_canonical_allowed_token(meta, one) for one in expanded]
+        if isinstance(expanded, list)
+        else _canonical_allowed_token(meta, expanded)
+    )
     return jira.field_value(meta, normalized)
 
 
@@ -263,7 +303,7 @@ def _named_fields(client, screen: dict, pairs: str, project: str, *, editing=Fal
         field = {"id": key, "name": meta.get("name") or key}
         given = values[key] if len(values[key]) > 1 else values[key][0]
         normalized = _normalize_allowed_input(meta, given)
-        prepared.append({**field, "value": normalized, "sent": _prepared(meta, normalized, field)})
+        prepared.append({**field, "value": normalized, "sent": _prepared(meta, given, field)})
     return prepared
 
 
@@ -585,7 +625,7 @@ def _issue_create(
                 + f"; задачу можно завести без --{role}, а значение вписать в интерфейсе",
             }
         normalized = _normalize_allowed_input(field_meta, value)
-        fields[field["id"]] = _prepared(field_meta, normalized, field)
+        fields[field["id"]] = _prepared(field_meta, value, field)
         checked[role] = {"id": field["id"], "name": field["name"], "value": normalized}
         filled[field["name"]] = normalized
 

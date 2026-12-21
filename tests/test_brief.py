@@ -1632,9 +1632,12 @@ def test_attach_delete_brief_and_compact_answer():
 
 
 def test_procedure_answer_keeps_mcp_wait_capped():
-    """Brief answer from procedure_answer preserves mcp-wait-capped and next."""
+    """Brief answer from procedure_answer preserves top-level pending/mcp-wait-capped and next."""
     report = {
-        "ok": False,
+        "ok": True,
+        "pending": True,
+        "mcp-wait-capped": True,
+        "mcp-wait-budget": 120,
         "mode": "apply",
         "branch": "feat/x",
         "target": "main",
@@ -1653,11 +1656,18 @@ def test_procedure_answer_keeps_mcp_wait_capped():
         "next": "MR !48 (https://gl/mr/48), конвейер #900: продолжить --from-step pipeline --apply",
     }
     ans = brief.procedure_answer(report, "mr-create")
+    assert ans["ok"] is True
+    assert ans["pending"] is True
+    assert ans["mcp-wait-capped"] is True
+    assert ans["mcp-wait-budget"] == 120
+    assert ans["stopped-at"] == "pipeline"
     pipe_step = ans["steps"][1]
     assert pipe_step["status"] == "timeout"
     assert pipe_step["mcp-wait-capped"] is True
     assert pipe_step["mcp-wait-budget"] == 120
     assert "--from-step pipeline" in ans["next"]
+    rendered = brief.text(report, "mr-create")
+    assert "итог: ok, ожидание продолжается на шаге pipeline (лимит MCP 120 с)" in rendered
 
 
 def test_brief_formats_issue_attachments_and_confluence_diff_and_mr_waiting_jobs():

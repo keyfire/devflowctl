@@ -28,6 +28,7 @@ PLAIN_KEYS = (
     ("status", "состояние"),
     ("message", "сообщение"),
     ("warning", "внимание"),
+    ("version-message-ignored", "внимание"),
     ("issue", "задача"),
     ("key", "ключ"),
     ("url", "адрес"),
@@ -191,9 +192,15 @@ def _header(report: dict, name: str) -> str:
 
 
 def _outcome(report: dict) -> str:
-    if report.get("ok"):
-        return "итог: ok"
     stopped = report.get("stopped-at")
+    if report.get("ok"):
+        if report.get("pending"):
+            budget = report.get("mcp-wait-budget")
+            cap = f" (лимит MCP {budget} с)" if budget else ""
+            if stopped:
+                return f"итог: ok, ожидание продолжается на шаге {stopped}{cap}"
+            return f"итог: ok, ожидание продолжается{cap}"
+        return "итог: ok"
     if stopped and report.get("interrupted"):
         # A cancelled run is not a failure stop: the reason goes into the outcome and follow-up
         # guidance into the next-step line.
@@ -529,7 +536,12 @@ def _plain(report: dict, name: str) -> list:
             value = value.get("key") or value.get("id") or value.get("url")
         if value in (None, "", [], {}):
             continue
-        label = ("hint" if i18n.get_lang() == "en" else title) if key == "hint" else title
+        if key == "hint":
+            label = "hint" if i18n.get_lang() == "en" else title
+        elif key == "version-message-ignored":
+            label = i18n.t("publish.version-message-ignored-label")
+        else:
+            label = title
         rows.append(f"{label}: {_one_line(value)}")
     if isinstance(report.get("attachments"), list) and report["attachments"]:
         rows.append(f"вложения: {len(report['attachments'])}")
@@ -1689,7 +1701,7 @@ def procedure_answer(report, name: str = "") -> dict:
     """
     if not isinstance(report, dict) or not isinstance(report.get("steps"), list):
         return report
-    answer = _kept(report, KEEP_ALWAYS + ("mode",))
+    answer = _kept(report, KEEP_ALWAYS + ("mode", "pending", "mcp-wait-capped", "mcp-wait-budget"))
     contour = _contour(report.get("profile"))
     if contour:
         answer["contour"] = contour
@@ -2032,6 +2044,7 @@ def publish_answer(report, name: str = "") -> dict:
                 "base-version-note",
                 "base-version-mismatch",
                 "version-message",
+                "version-message-ignored",
                 "own-page",
                 "own-page-reason",
                 "parent-move",

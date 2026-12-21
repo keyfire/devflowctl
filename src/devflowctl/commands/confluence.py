@@ -621,6 +621,9 @@ def confluence_publish(
     )
     if report.get("warning"):
         runtime.say(f"warning: {report['warning']}")
+    if report.get("version-message-ignored"):
+        label = i18n.t("publish.version-message-ignored-label")
+        runtime.say(f"{label}: {report['version-message-ignored']}")
     if report.get("hint"):
         label = "hint" if i18n.get_lang() == "en" else "подсказка"
         runtime.say(f"{label}: {report['hint']}")
@@ -716,8 +719,9 @@ CONFLUENCE_PUBLISH = Spec(
         Option(
             "--message",
             help=(
-                "комментарий к новой версии страницы (только при обновлении --page; "
-                "попадает в историю версий Confluence; принимается и --version-message)"
+                "комментарий к новой версии страницы (при обновлении --page попадает в "
+                "историю версий Confluence, при создании новой страницы пропускается с "
+                "предупреждением; принимается и --version-message)"
             ),
         ),
         Option(

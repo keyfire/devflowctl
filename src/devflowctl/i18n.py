@@ -77,6 +77,20 @@ MESSAGES: dict[str, dict[str, str]] = {
             '--budget "Section=N" (budget in MCP).'
         ),
     },
+    "publish.version-message-ignored": {
+        "ru": (
+            "--message (комментарий версии) применяется только при обновлении существующей "
+            "страницы (--page) и при создании новой страницы пропущен"
+        ),
+        "en": (
+            "--message (version comment) applies only when updating an existing page (--page) "
+            "and was ignored when creating a new page"
+        ),
+    },
+    "publish.version-message-ignored-label": {
+        "ru": "внимание",
+        "en": "warning",
+    },
 }
 
 COMMAND_EN: dict[str, str] = {

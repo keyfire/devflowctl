@@ -34,8 +34,8 @@ ISSUE_GET_FIELDS = "*all,-comment,-worklog"
 # Default compact field set for JQL issue search (issue-search).
 SEARCH_FIELDS = "summary,status,issuetype,assignee,priority,updated"
 
-# Field schema types where Jira accepts an object by name (version, component, user, priority),
-# keyed by schema type rather than environment-specific field names.
+# Field schema types where Jira expects an object reference ({"id": ...} when allowedValues
+# supplies an ID, otherwise {"name": ...}), keyed by schema type rather than field name.
 BY_NAME_KINDS = (
     "version",
     "component",
@@ -802,6 +802,21 @@ def screen_field(meta_fields, field_id: str) -> dict:
     return dict((meta_fields or {}).get(field_id) or {})
 
 
+def _by_name_value(meta: dict, raw_value) -> dict:
+    """Format a BY_NAME_KINDS value as {"id": ...} when allowedValues supplies an ID, else {"name": ...}.
+
+    Jira Server/DC localizes allowedValues names (such as priority names) in createmeta and
+    editmeta while the REST setter rejects localized names with HTTP 400 and always accepts IDs.
+    """
+    text = str(raw_value).strip()
+    matched = allowed_item(meta, text)
+    if matched is not None:
+        item_id = matched.get("id")
+        if item_id is not None and str(item_id).strip():
+            return {"id": str(item_id).strip()}
+    return {"name": text}
+
+
 def field_value(meta: dict, value):
     """Format a value according to the field's schema.
 
@@ -838,7 +853,7 @@ def field_value(meta: dict, value):
         if items == "string":
             return [str(item).strip() for item in values]
         if items in BY_NAME_KINDS:
-            return [{"name": str(item).strip()} for item in values]
+            return [_by_name_value(meta, item) for item in values]
         raise ConfigError(
             f"поле \"{meta.get('name')}\" – список значений вида \"{items}\", "
             "инструмент такие не заполняет"
@@ -846,11 +861,50 @@ def field_value(meta: dict, value):
     if kind in ("string", "date", "datetime"):
         return text
     if kind in BY_NAME_KINDS:
-        return {"name": text}
+        return _by_name_value(meta, text)
     raise ConfigError(
         f"поле \"{meta.get('name')}\" имеет тип \"{kind}\" – инструмент такие не заполняет; "
         "заполните его в интерфейсе Jira"
     )
+
+
+def allowed_canonical(item) -> str:
+    """Canonical display string for an allowedValues entry, matching allowed_values()."""
+    if not isinstance(item, dict):
+        return "" if item is None else str(item).strip()
+    text = item.get("value") or item.get("name") or item.get("id")
+    return "" if text is None else str(text).strip()
+
+
+def allowed_item(meta: dict, spec) -> dict | None:
+    """Match an allowedValues dict by exact value/name, unique case-insensitive value/name, or ID."""
+    wanted = str(spec if spec is not None else "").strip()
+    if not wanted:
+        return None
+    entries = [item for item in (meta or {}).get("allowedValues") or [] if isinstance(item, dict)]
+    if not entries:
+        return None
+    exact = [
+        item for item in entries
+        if str(item.get("value") or item.get("name") or "").strip() == wanted
+    ]
+    if len(exact) == 1:
+        return exact[0]
+    if not exact:
+        folded = wanted.casefold()
+        ci = [
+            item for item in entries
+            if str(item.get("value") or item.get("name") or "").strip().casefold() == folded
+        ]
+        if len(ci) == 1:
+            return ci[0]
+    by_id = [
+        item for item in entries
+        if item.get("id") is not None and str(item.get("id")).strip() == wanted
+    ]
+    if len(by_id) == 1:
+        return by_id[0]
+    return None
 
 
 def allowed_values(meta: dict) -> list:
@@ -1353,6 +1407,8 @@ __all__ = [
     "ISSUE_GET_FIELDS",
     "SEARCH_FIELDS",
     "add_comment",
+    "allowed_canonical",
+    "allowed_item",
     "allowed_label",
     "allowed_match",
     "allowed_values",

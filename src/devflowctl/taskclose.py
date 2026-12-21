@@ -5412,6 +5412,7 @@ class Closing:
             ("wait", lambda: self.step_wait_pipelines(wait=self.apply)),
             ("push", self.step_push),
         )
+        interrupted = ""
         for name, runner in runners:
             self._flush(step=name)
             try:
@@ -5433,8 +5434,7 @@ class Closing:
             report["steps"].append(outcome)
             self.event(_step_event_line(name, outcome))
             if outcome["status"] not in OK_STATUSES:
-                report["ok"] = False
-                report["stopped-at"] = name
+                _record_step_stop(report, name, outcome, interrupted=interrupted)
                 break
             self._flush()
         report["summary"] = [
@@ -5778,8 +5778,7 @@ class Closing:
             self.event(_step_event_line(name, outcome))
             stopped = bool(interrupted) or outcome["status"] not in OK_STATUSES
             if stopped:
-                report["ok"] = False
-                report["stopped-at"] = name
+                _record_step_stop(report, name, outcome, interrupted=interrupted)
             if interrupted:
                 report["interrupted"] = interrupted
             self._flush()
@@ -5843,6 +5842,33 @@ class Closing:
                 outcome["transition-snapshots"] = walk.snapshots
             return outcome
         return {"step": name, "status": INTERRUPTED, "message": words}
+
+
+def _record_step_stop(
+    report: dict, name: str, outcome: dict, *, interrupted: str = ""
+) -> None:
+    """Update top-level report fields when a step stops further procedure execution.
+
+    Hitting the synchronous MCP wait cap (`status == "timeout"` with `mcp-wait-capped` and no
+    failed jobs) pauses waiting without failing completed steps: keep `ok = True` and expose
+    `pending` / `mcp-wait-capped` at the top level while still recording `stopped-at`.
+    """
+    has_failed_jobs = bool(
+        outcome.get("failed-jobs") or (outcome.get("jobs") or {}).get("failed")
+    )
+    if (
+        not interrupted
+        and outcome.get("status") == "timeout"
+        and outcome.get("mcp-wait-capped")
+        and not has_failed_jobs
+    ):
+        report["pending"] = True
+        report["mcp-wait-capped"] = True
+        if outcome.get("mcp-wait-budget") is not None:
+            report["mcp-wait-budget"] = outcome["mcp-wait-budget"]
+    else:
+        report["ok"] = False
+    report["stopped-at"] = name
 
 
 def _step_event_line(name: str, outcome: dict) -> str:
@@ -6164,6 +6190,7 @@ def close(
     wait_target: bool = True,
     poll: int = DEFAULT_POLL,
     pipeline_timeout: int = DEFAULT_PIPELINE_TIMEOUT,
+    mcp_budget: float | None = None,
     poll_failures: int = DEFAULT_POLL_FAILURES,
     log_lines: int = DEFAULT_LOG_LINES,
     out: str = "",
@@ -6247,6 +6274,7 @@ def close(
         wait_target=wait_target,
         poll=poll,
         pipeline_timeout=pipeline_timeout,
+        mcp_budget=mcp_budget,
         poll_failures=poll_failures,
         log_lines=log_lines,
         # Write the report incrementally during the run so an interrupted run preserves
@@ -8492,7 +8520,12 @@ def _page_publish(
         "page": {"id": str(page_id)} if page_id else None,
         "title": title,
         "base-version": wanted,
-        **({"version-message": version_message} if version_message else {}),
+        **({"version-message": version_message} if (version_message and page_id) else {}),
+        **(
+            {"version-message-ignored": i18n.t("publish.version-message-ignored")}
+            if (version_message and not page_id)
+            else {}
+        ),
     }
     if not storage.strip():
         return {**report, "ok": False, "error": f"файл {file or from_md} пуст – публиковать нечего"}
@@ -8547,16 +8580,6 @@ def _page_publish(
             "error": (
                 "--base-version сверяется только при обновлении (--page): у создаваемой "
                 "страницы версии ещё нет"
-            ),
-        }
-    if version_message and not page_id:
-        return {
-            **report,
-            "ok": False,
-            "error": (
-                "--message (комментарий версии) задаётся только при обновлении существующей "
-                "страницы (--page): Confluence API принимает version.message только при "
-                "обновлении, у создаваемой страницы версии ещё нет"
             ),
         }
 
