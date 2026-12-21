@@ -13,6 +13,29 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-22 – 0.8.0
+
+### Added
+
+- **Top-level `pending` status when `mr-create` or `task-close` hits the MCP wait cap.** When a
+  synchronous MCP call creates a merge request and stops waiting for a running pipeline only
+  because of the 120-second MCP cap, the reply now keeps `ok: true` and sets `pending: true` and
+  `mcp-wait-capped: true` alongside `stopped-at` and the resume command in `next`. Expiring the
+  explicit `--pipeline-timeout` or hitting failed jobs still returns `ok: false`.
+
+- **Non-blocking warning for `--message` on new Confluence pages.** Passing `--message` to
+  `confluence-publish` without `--page` no longer fails before creating the page. Because the
+  Confluence API accepts version comments only on updates, the command omits `version.message` on
+  creation, reports `version-message-ignored` in JSON, and prints a warning in CLI output.
+
+### Fixed
+
+- **Localized reference field values in `issue-create` and `issue-update`.** Jira Server and Data
+  Center list localized names in `createmeta` and `editmeta` `allowedValues` for fields such as
+  `priority`, while rejecting those localized names in `{"name": ...}` payloads on write. Both
+  commands now send `{"id": ...}` whenever `allowedValues` provides an ID, and accept values
+  either by name or by ID while preserving read-back verification.
+
 ## 2026-12-21 – 0.7.0
 
 ### Added
