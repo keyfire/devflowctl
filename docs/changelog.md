@@ -13,6 +13,22 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-21 – 0.7.0
+
+### Added
+
+- **Short `-p` flag for `--project` and optional positional arguments in `ci-trace` and `ci-artifact`.**
+  Every CLI command that accepts `--project` now accepts `-p` as its short alias. `ci-trace` also
+  accepts an optional positional job ID `[JOB]`, and `ci-artifact` accepts an optional positional
+  artifact path `[PATH]`. Passing conflicting positional and named flags fails before any network
+  request, while MCP tool schemas stay unchanged.
+
+- **Actionable hint on word-budget refusals in `confluence-publish`.** When `confluence-publish` or
+  MCP `confluence_publish` rejects a page over a section word budget, the reply now includes a
+  localized `hint` field in JSON and prints the hint in CLI text output. It explains that `--force`
+  does not bypass word-budget checks and recommends tightening the section, moving details into an
+  `expand` block, or raising the limit with `--budget`.
+
 ## 2026-12-19 – 0.6.0
 
 ### Added
