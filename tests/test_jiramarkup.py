@@ -131,6 +131,57 @@ def test_headings_vs_jira_numbered_lists():
     assert jiramarkup.normalize(out) == out
 
 
+def test_jira_hash_list_with_nested_bullets_indented_subitems_and_code_blocks():
+    # Jira `# ` items followed by `** ` sub-bullets (common manual mistake instead of `#* `),
+    # indented Markdown sub-bullets, or inline `{code}` blocks must stay numbered lists (`#` / `#*`)
+    # instead of turning into `h1.` headings with orphan `**` bullets.
+    src = (
+        "h4. Как проверить исправления\n\n"
+        "# *Автоматическая проверка:*\n"
+        "** убедиться, что конвейер зеленый;\n"
+        "*** проверить `--dry-run`;\n"
+        "# *Раздел отчетов:*\n"
+        "  - сформировать отчет 1;\n"
+        "  - сформировать отчет 2;\n"
+        "# *Запрос:*\n"
+        "{code:sql}\n"
+        "SELECT 1\n"
+        "{code}\n"
+        "# *Финал:*\n"
+        "## Подшаг 4.1\n"
+        "*** Вложенный маркер третьего уровня\n\n"
+        "# Пример TOML\n"
+        "```toml\n"
+        "# комментарий внутри блока кода не делает заголовок списком\n"
+        "enabled = true\n"
+        "```\n\n"
+        "# Раздел А\n"
+        "Обычный абзац без пустой строки.\n"
+        "# Раздел Б\n"
+    )
+    rep = jiramarkup.normalize_report(src)
+    out = rep["text"]
+    assert "h1." not in out.split("h1. Пример TOML")[0]
+    assert (
+        "# *Автоматическая проверка:*\n"
+        "#* убедиться, что конвейер зеленый;\n"
+        "#** проверить {{&#45;&#45;dry-run}};\n"
+        "# *Раздел отчетов:*\n"
+        "#* сформировать отчет 1;\n"
+        "#* сформировать отчет 2;\n"
+        "# *Запрос:*\n"
+        "{code:sql}\n"
+        "SELECT 1\n"
+        "{code}\n"
+        "# *Финал:*\n"
+        "## Подшаг 4.1\n"
+        "##* Вложенный маркер третьего уровня"
+    ) in out
+    assert "h1. Пример TOML\n{code:none}\n# комментарий внутри блока кода" in out
+    assert "h1. Раздел А\nОбычный абзац без пустой строки.\nh1. Раздел Б" in out
+    assert jiramarkup.normalize(out) == out
+
+
 def test_links_bullets_ordered_lists_bold_quotes_and_prose_braces():
     src = (
         "**Заголовок:** текст **в середине** и [ссылка `foo` | v1](https://example.test/a_(b)).\n\n"

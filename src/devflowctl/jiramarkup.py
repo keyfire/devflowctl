@@ -59,6 +59,10 @@ _JIRA_SINGLE_BLOCK_RE = re.compile(
 )
 _HEADING_MD_RE = re.compile(r"^(?P<hashes>#{1,6})[ \t]+(?P<body>.*?)(?:[ \t]+#+)?\s*$")
 _HASH_LINE_RE = re.compile(r"^#{1,6}\**[ \t]+\S")
+_HASH_AFTER_BLOCK_RE = re.compile(r"^#\**[ \t]+\S")
+_JIRA_NESTED_BULLET_RE = re.compile(r"^\*{2,}\#*[ \t]+\S")
+_MD_INDENTED_SUBITEM_RE = re.compile(r"^(?:[ \t]{2,}|\t+)(?:[-*+]|\d+\.)[ \t]+\S")
+_JIRA_MIXED_HASH_RE = re.compile(r"^(?P<prefix>\#+[\#\*]*\*[\#\*]*)[ \t]+(?P<body>.*)$")
 _JIRA_BULLET_RE = re.compile(r"^(?P<stars>\*+)(?P<extra>\#*)[ \t]+(?P<body>.*)$")
 _MD_BULLET_RE = re.compile(r"^(?P<indent>[ \t]*)(?P<marker>[-*+])[ \t]+(?P<body>.*)$")
 _MD_ORDERED_RE = re.compile(r"^(?P<indent>[ \t]*)(?P<num>\d+)\.[ \t]+(?P<body>.+)$")
@@ -457,6 +461,61 @@ def _normalize_inline(line: str, stats: set[str]) -> str:
     return "".join(out)
 
 
+def _skip_code_block(lines: list[str], idx: int) -> int:
+    """If `lines[idx]` opens a fenced or Jira code block, return the index after its close."""
+    total = len(lines)
+    line = lines[idx]
+    fence_match = _FENCE_OPEN_RE.match(line)
+    if fence_match and not (fence_match.group("fence").startswith("`") and "`" in fence_match.group("info")):
+        closing = fence_match.group("fence")
+        j = idx + 1
+        while j < total:
+            close_match = re.match(r"^[ \t]*(`+|~+)[ \t]*$", lines[j])
+            if close_match and close_match.group(1)[0] == closing[0] and len(close_match.group(1)) >= len(closing):
+                return j + 1
+            j += 1
+        return total
+
+    jira_block = _JIRA_BLOCK_OPEN_RE.match(line)
+    if jira_block:
+        closing_tag = f"{{{jira_block.group('tag').lower()}}}"
+        j = idx + 1
+        while j < total:
+            if lines[j].strip().lower() == closing_tag:
+                return j + 1
+            j += 1
+        return total
+
+    return idx
+
+
+def _starts_hash_list(lines: list[str], idx: int) -> bool:
+    """Decide whether `# ...` at `idx` starts a Jira numbered list rather than an H1 heading."""
+    total = len(lines)
+    if idx + 1 >= total:
+        return False
+    nxt = lines[idx + 1]
+    if _HASH_LINE_RE.match(nxt) or _JIRA_NESTED_BULLET_RE.match(nxt) or _MD_INDENTED_SUBITEM_RE.match(nxt):
+        return True
+
+    j = idx + 1
+    saw_block = False
+    while j < total and lines[j].strip():
+        after_block = _skip_code_block(lines, j)
+        if after_block > j:
+            saw_block = True
+            j = after_block
+            continue
+        if saw_block and (
+            _HASH_AFTER_BLOCK_RE.match(lines[j])
+            or _JIRA_NESTED_BULLET_RE.match(lines[j])
+            or _MD_INDENTED_SUBITEM_RE.match(lines[j])
+        ):
+            return True
+        break
+    return False
+
+
 def _is_ordered_md_start(lines: list[str], idx: int) -> bool:
     """Distinguish a Markdown numbered list `1. ...` from a plain number followed by a period."""
     match = _MD_ORDERED_RE.match(lines[idx])
@@ -561,8 +620,10 @@ def normalize_report(text: str) -> dict:
         fence_match = _FENCE_OPEN_RE.match(line)
         if fence_match and not (fence_match.group("fence").startswith("`") and "`" in fence_match.group("info")):
             flush_quote()
-            list_stack.clear()
-            in_hash_list = False
+            if in_hash_list:
+                list_stack = [(0, "#")]
+            else:
+                list_stack.clear()
             stats.add("code-blocks")
             out_lines.append(_fence_open_tag(fence_match.group("info")))
             in_fence = ("md", fence_match.group("fence"))
@@ -573,8 +634,10 @@ def normalize_report(text: str) -> dict:
         jira_block = _JIRA_BLOCK_OPEN_RE.match(line)
         if jira_block:
             flush_quote()
-            list_stack.clear()
-            in_hash_list = False
+            if in_hash_list:
+                list_stack = [(0, "#")]
+            else:
+                list_stack.clear()
             tag = jira_block.group("tag").lower()
             params = jira_block.group("params") or ""
             if tag == "code" and params:
@@ -619,8 +682,7 @@ def normalize_report(text: str) -> dict:
         if heading_match:
             hashes = heading_match.group("hashes")
             level = len(hashes)
-            next_is_hash = idx + 1 < total and bool(_HASH_LINE_RE.match(lines[idx + 1]))
-            if level == 1 and (in_hash_list or next_is_hash):
+            if level == 1 and (in_hash_list or _starts_hash_list(lines, idx)):
                 in_hash_list = True
                 list_stack = [(0, "#")]
                 out_lines.append("# " + _normalize_inline(heading_match.group("body"), stats))
@@ -644,15 +706,29 @@ def normalize_report(text: str) -> dict:
         if jira_bullet:
             stars = jira_bullet.group("stars")
             extra = jira_bullet.group("extra")
-            prefix = stars + extra
+            if in_hash_list and len(stars) >= 2:
+                hash_depth = 0
+                for _, kind in list_stack:
+                    if kind == "#":
+                        hash_depth += 1
+                    else:
+                        break
+                if hash_depth >= 1:
+                    keep_hashes = min(hash_depth, len(stars) - 1)
+                    prefix = ("#" * keep_hashes) + ("*" * (len(stars) - keep_hashes)) + extra
+                    stats.add("lists")
+                else:
+                    prefix = stars + extra
+            else:
+                prefix = stars + extra
             list_stack = [(i * 2, ch) for i, ch in enumerate(prefix)]
             in_hash_list = prefix.startswith("#")
             out_lines.append(f"{prefix} " + _normalize_list_body(jira_bullet.group("body"), stats))
             idx += 1
             continue
 
-        # Mixed Jira numbered + bulleted lists (`#*`, `##*`).
-        mixed_hash = re.match(r"^(?P<prefix>\#+\*+)[ \t]+(?P<body>.*)$", line)
+        # Mixed Jira numbered + bulleted lists (`#*`, `##*`, `#*#`).
+        mixed_hash = _JIRA_MIXED_HASH_RE.match(line)
         if mixed_hash:
             prefix = mixed_hash.group("prefix")
             list_stack = [(i * 2, ch) for i, ch in enumerate(prefix)]
