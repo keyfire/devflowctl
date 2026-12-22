@@ -128,5 +128,6 @@ __all__ = [
     "invoke",
     "listed",
     "specs",
+    "suggest_parameter",
     "tls_choice",
 ]

@@ -12,7 +12,7 @@ CI and repository commands work against **GitLab REST API v4** without requiring
 
 | Command | Purpose |
 |---|---|
-| `ci-pipelines` | List pipelines of a project (optionally positional `[PROJECT]`, `--project` or `-p`) or merge request (`--mr`) with branch (`--ref`), `--status`, `--source` and `--sha` filters. |
+| `ci-pipelines` | List pipelines of a project (optionally positional `[PROJECT]`, `--project` or `-p`) or merge request (`--mr`) with branch (`--ref`), `--status`, `--source`, `--sha` and `--limit` / `--per-page` filters. |
 | `ci-jobs` | List jobs of a pipeline selected positionally (`[PIPELINE]`), by `--pipeline` / `--pipeline-id`, `--mr` (its current head pipeline) or `--branch` (latest pipeline on that branch), with optional `--failed`. |
 | `ci-trace` | Read and analyze a job log (positional `[JOB]`, `--job` / `--job-id`, or `--name`): stripped ANSI escape codes, `--tail` / `--head`, `--errors` extraction, `--grep` regex search with context lines and GitLab section timing breakdown (`--sections`). |
 | `ci-artifact` | Download a single artifact file (positional `[PATH]` or `--path`) or the entire job artifact archive (`--archive`, `--out`), or list archive paths (`--list-paths`) with optional `--path-prefix` filtering; accepts `--job` or `--job-id`. |
@@ -25,7 +25,7 @@ CI and repository commands work against **GitLab REST API v4** without requiring
 | `ci-packages` | List packages in the project Package Registry, inspect package files (`--files`), download (`--download`), upload a file to the Generic Package Registry (`--upload`) or delete (`--delete-file`). |
 | `ci-registry` | List Container Registry repositories of a project or inspect image tags of `--repository-id`. |
 | `ci-triggers` | List configured pipeline triggers while redacting secret trigger tokens (`token-masked`). |
-| `repo-file` | Read a text or binary file from any branch, tag or commit (`--ref` / `--branch`, `--path`), reporting UTF-8 validity, BOM presence and line-ending style (`lf`, `crlf`, `mixed`). |
+| `repo-file` | Read a text or binary file from any branch, tag or commit (`--ref` / `--branch`, `--path` / `--file`, `--out` / `--output`), reporting UTF-8 validity, BOM presence and line-ending style (`lf`, `crlf`, `mixed`). |
 | `repo-tree` | List files and directories at `--ref` / `--branch` and `--path` with pagination, optional `--grep` / `--match` filtering before truncation (`total-entries`) and safety caps for `--recursive`. |
 
 ## Investigating a failed CI job

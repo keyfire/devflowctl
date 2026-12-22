@@ -25,6 +25,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "язык справки и сообщений оболочки (ru или en; по умолчанию DEVFLOWCTL_LANG или ru)",
         "en": "interface and help language (ru or en; defaults to DEVFLOWCTL_LANG or ru)",
     },
+    "cli.did-you-mean-command": {
+        "ru": 'подсказка: возможно, имелась в виду команда "{suggestion}"',
+        "en": 'hint: did you mean "{suggestion}"?',
+    },
+    "cli.did-you-mean-flag": {
+        "ru": 'подсказка: возможно, имелся в виду ключ "{suggestion}"',
+        "en": 'hint: did you mean "{suggestion}"?',
+    },
     "mcp.help": {
         "ru": "запустить встроенный сервер MCP (stdio) для ИИ-агентов (требует devflowctl[mcp])",
         "en": "start the built-in stdio MCP server for AI agents (requires devflowctl[mcp])",

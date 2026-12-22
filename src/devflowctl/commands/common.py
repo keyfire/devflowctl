@@ -191,6 +191,78 @@ def _profile(spec: str, start: str = ""):
     return contour
 
 
+PARAMETER_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "artifact_path": ("path",),
+    "artifact": ("path",),
+    "file": ("path", "body_file", "from_md"),
+    "file_path": ("path", "file", "body_file", "from_md"),
+    "filepath": ("path", "file", "body_file", "from_md"),
+    "filename": ("path", "file", "remote_name"),
+    "output_path": ("out", "output", "save"),
+    "output_file": ("out", "output", "save"),
+    "out_file": ("out", "output", "save"),
+    "save_to": ("out", "output", "save"),
+    "per_page": ("limit", "max_entries"),
+    "page_size": ("limit", "max_entries"),
+    "max_results": ("limit", "max_entries"),
+    "count": ("limit", "max_entries"),
+    "max_items": ("limit", "max_entries"),
+    "mr_id": ("mr", "iid"),
+    "merge_request": ("mr", "iid"),
+    "merge_request_id": ("mr", "iid"),
+    "job_name": ("name",),
+    "text": ("body", "description", "description_file", "comment", "query", "message"),
+    "body": ("description", "description_file", "text", "message", "body_file"),
+    "comment": ("body", "message", "text"),
+    "description": ("body", "text", "message"),
+    "message": ("body", "text", "version_message"),
+    "branch_name": ("branch", "ref", "source"),
+    "ref_name": ("ref", "branch"),
+    "source_branch": ("source", "branch"),
+    "target_branch": ("target",),
+    "repo_path": ("project", "repo"),
+    "project_path": ("project",),
+    "repository": ("project", "repo"),
+    "issue_key": ("issue", "key"),
+    "issue_id": ("issue", "key"),
+    "page_title": ("title", "page"),
+    "page_name": ("title", "page"),
+    "space_key": ("space",),
+    "jql_query": ("jql",),
+    "cql_query": ("cql",),
+    "pattern": ("grep", "match"),
+    "regex": ("grep", "match"),
+    "offset": ("start",),
+    "timeout_seconds": ("timeout",),
+    "timeout_sec": ("timeout",),
+    "vars": ("var", "variables"),
+    "env": ("var", "variables"),
+}
+
+
+def suggest_parameter(name: str, allowed) -> str | None:
+    """Suggest the closest or semantically equivalent allowed parameter or flag name."""
+    candidates = tuple(allowed or ())
+    if not candidates:
+        return None
+    norm = name.strip().lstrip("-").lower().replace("-", "_")
+    if not norm:
+        return None
+    by_norm: dict[str, str] = {}
+    for candidate in candidates:
+        by_norm.setdefault(candidate.lstrip("-").lower().replace("-", "_"), candidate)
+    if norm in by_norm and by_norm[norm] != name:
+        return by_norm[norm]
+    for synonym in PARAMETER_SYNONYMS.get(norm, ()):
+        if synonym in by_norm and by_norm[synonym] != name:
+            return by_norm[synonym]
+    matches = difflib.get_close_matches(name, candidates, n=1, cutoff=0.6)
+    if matches:
+        return matches[0]
+    norm_matches = difflib.get_close_matches(norm, list(by_norm), n=1, cutoff=0.6)
+    return by_norm[norm_matches[0]] if norm_matches else None
+
+
 def check_values(spec, values: dict, *, extra: tuple[str, ...] = ()) -> None:
     """Validate passed command parameter names; reject unknown ones with a hint."""
     allowed = [option.dest for option in spec.arguments]
@@ -203,9 +275,9 @@ def check_values(spec, values: dict, *, extra: tuple[str, ...] = ()) -> None:
         return
     parts = []
     for name in unknown:
-        matches = difflib.get_close_matches(name, allowed, n=1, cutoff=0.6)
-        if matches:
-            parts.append(f'"{name}" (возможно, "{matches[0]}")')
+        suggestion = suggest_parameter(name, allowed)
+        if suggestion:
+            parts.append(f'"{name}" (возможно, "{suggestion}")')
         else:
             parts.append(f'"{name}"')
     label = "неизвестный параметр" if len(unknown) == 1 else "неизвестные параметры"

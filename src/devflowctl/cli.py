@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import difflib
 import json
+import re
 import shutil
 import signal
 import sys
@@ -441,18 +443,151 @@ def _add_global(parser, *, suppress: bool = False):
     )
 
 
+_ROOT_FLAG_NAMES = ("--timeout", "--quiet", "--report", "--lang", "--brief", "--json")
+_GLOBAL_VALUE_FLAGS = frozenset({"--timeout", "--report", "--lang"})
+_ROOT_BOOL_FLAGS = frozenset({"--quiet", "--brief", "--json", "--version", "-h", "--help"})
+
+
+def _preceding_unknown_flag(bad_token: str, raw_argv: list[str]) -> str | None:
+    """If bad_token immediately follows an unknown option flag before any subcommand, return it."""
+    known_root = _GLOBAL_VALUE_FLAGS | _ROOT_BOOL_FLAGS
+    for idx, tok in enumerate(raw_argv[:-1]):
+        if raw_argv[idx + 1] == bad_token and tok.startswith("-") and "=" not in tok:
+            if tok not in known_root:
+                return tok
+            return None
+    return None
+
+
+def _find_subcommand_tokens(raw_argv: list[str]) -> list[str]:
+    """Return up to three leading positional tokens after skipping root options."""
+    i = 0
+    while i < len(raw_argv):
+        tok = raw_argv[i]
+        if tok in _GLOBAL_VALUE_FLAGS:
+            i += 2
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        break
+    tokens: list[str] = []
+    while i < len(raw_argv) and len(tokens) < 3:
+        tok = raw_argv[i]
+        if tok.startswith("-"):
+            break
+        tokens.append(tok)
+        i += 1
+    return tokens
+
+
+def _suggest_command(bad_cmd: str, raw_argv: list[str], cmd_names: list[str]) -> str | None:
+    """Suggest a valid subcommand for space-separated words, underscores, or typos."""
+    if not cmd_names:
+        return None
+    cmd_set = set(cmd_names)
+    tokens = _find_subcommand_tokens(raw_argv)
+    if tokens and tokens[0] == bad_cmd:
+        if len(tokens) >= 3:
+            joined3 = "-".join(tokens[:3]).lower()
+            if joined3 in cmd_set:
+                return joined3
+        if len(tokens) >= 2:
+            joined2 = "-".join(tokens[:2]).lower()
+            if joined2 in cmd_set:
+                return joined2
+    normalized = bad_cmd.strip().lower().replace("_", "-")
+    if normalized in cmd_set:
+        return normalized
+    matches = difflib.get_close_matches(normalized, cmd_names, n=1, cutoff=0.6)
+    return matches[0] if matches else None
+
+
+def _format_argparse_hint(parser: "_SuggestingParser", message: str) -> str:
+    """Return a localized did-you-mean line for argparse command or flag errors."""
+    state = parser._hint_state
+    raw_argv = list(state.get("raw_argv") or ())
+    choice_match = re.search(r"invalid choice:\s*'([^']+)'", message)
+    if choice_match:
+        bad_cmd = choice_match.group(1)
+        unknown_flag = _preceding_unknown_flag(bad_cmd, raw_argv)
+        if unknown_flag and unknown_flag not in ("--help", "-h", "--version", "-V"):
+            flag_hint = commands.suggest_parameter(unknown_flag, _ROOT_FLAG_NAMES)
+            if flag_hint:
+                return i18n.t("cli.did-you-mean-flag", suggestion=flag_hint)
+            return ""
+        suggestion = _suggest_command(bad_cmd, raw_argv, list(state["subparsers"]))
+        if suggestion:
+            return i18n.t("cli.did-you-mean-command", suggestion=suggestion)
+        return ""
+    if "unrecognized arguments:" in message:
+        tail = message.split("unrecognized arguments:", 1)[1].strip()
+        bad_flags = [tok.split("=", 1)[0] for tok in tail.split() if tok.startswith("-")]
+        spec = getattr(state.get("namespace"), "spec", None)
+        if spec is not None and spec.name in state["option_names"]:
+            allowed_flags = state["option_names"][spec.name]
+        else:
+            allowed_flags = _ROOT_FLAG_NAMES
+        for bad_flag in bad_flags:
+            if bad_flag in ("--help", "-h", "--version", "-V"):
+                continue
+            suggestion = commands.suggest_parameter(bad_flag, allowed_flags)
+            if suggestion:
+                return i18n.t("cli.did-you-mean-flag", suggestion=suggestion)
+    return ""
+
+
+class _SuggestingParser(argparse.ArgumentParser):
+    """ArgumentParser that appends localized command and flag suggestions on errors."""
+
+    def __init__(self, *args, _hint_state=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._hint_state = _hint_state if _hint_state is not None else {
+            "root": None,
+            "raw_argv": None,
+            "namespace": None,
+            "subparsers": {},
+            "option_names": {},
+        }
+
+    def parse_known_args(self, args=None, namespace=None):
+        state = self._hint_state
+        if state.get("root") is self:
+            state["raw_argv"] = list(sys.argv[1:] if args is None else args)
+            ns = argparse.Namespace() if namespace is None else namespace
+            state["namespace"] = ns
+            return super().parse_known_args(args, ns)
+        return super().parse_known_args(args, namespace)
+
+    def error(self, message: str):
+        hint = _format_argparse_hint(self, message)
+        if hint:
+            message = f"{message}\n{hint}"
+        super().error(message)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the command-line parser with all core and plugin commands."""
-    parser = argparse.ArgumentParser(
+    parser = _SuggestingParser(
         prog="devflowctl",
         description=i18n.t("cli.description"),
     )
+    parser._hint_state["root"] = parser
     parser.add_argument("--version", action="version", version=f"devflowctl {__version__}")
     _add_global(parser)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND" if i18n.get_lang() == "en" else "КОМАНДА")
     for spec in commands.specs(include_plugins=True):
         desc = i18n.command_help(spec.name, spec.help)
-        child = sub.add_parser(spec.name, help=desc, description=desc)
+        child = sub.add_parser(spec.name, help=desc, description=desc, _hint_state=parser._hint_state)
+        parser._hint_state["subparsers"][spec.name] = child
+        cmd_flags = []
+        for option in spec.arguments:
+            if option.is_option:
+                cmd_flags.append(option.name)
+            elif option.cli_alias:
+                cmd_flags.append(option.cli_alias)
+        cmd_flags.extend(_ROOT_FLAG_NAMES)
+        parser._hint_state["option_names"][spec.name] = tuple(dict.fromkeys(cmd_flags))
         aliases_for: dict[str, list] = {}
         for option in spec.arguments:
             if option.alias_of:

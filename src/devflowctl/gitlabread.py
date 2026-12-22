@@ -614,6 +614,45 @@ def _resolve_pattern_alias(grep, match) -> list[str]:
     return first or second
 
 
+def _parse_positive_limit(value, param_name: str) -> int | None:
+    """Parse a positive integer limit (None or empty string -> None); reject invalid values."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ConfigError(
+            f"некорректный предел выдачи ({param_name}={value!r}): ожидается положительное целое число"
+        )
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        try:
+            num = int(raw)
+        except ValueError as error:
+            raise ConfigError(
+                f"некорректный предел выдачи ({param_name}={value!r}): ожидается положительное целое число"
+            ) from error
+    else:
+        num = int(value)
+    if num <= 0:
+        raise ConfigError(
+            f"некорректный предел выдачи ({param_name}={num}): ожидается положительное целое число"
+        )
+    return num
+
+
+def _resolve_limit_alias(limit, per_page, *, default: int = DEFAULT_PIPELINES_LIMIT) -> int:
+    """Resolve `limit` and its alias `per_page` before any network call."""
+    first = _parse_positive_limit(limit, "limit")
+    second = _parse_positive_limit(per_page, "per_page")
+    if first is not None and second is not None and first != second:
+        raise ConfigError(
+            f"указаны два разных предела выдачи: limit={first} и per_page={second}; оставьте один"
+        )
+    resolved = first if first is not None else second
+    return default if resolved is None else resolved
+
+
 def ci_jobs(
     *,
     profile=None,
@@ -1411,7 +1450,9 @@ def repo_file(
     ref: str = "",
     branch: str = "",
     path: str = "",
+    file: str = "",  # noqa: A002 - option name --file is user-visible
     out: str = "",
+    output: str = "",
     max_chars=DEFAULT_MAX_CHARS,
     repo: str = ".",
     project="",
@@ -1425,13 +1466,15 @@ def repo_file(
     """Fetch a file from a branch without cloning: byte-for-byte to --out or as text in the report.
     """
     ref = _resolve_str_alias(ref, branch, "ref", "branch", "ветки или ревизии")
+    path = _resolve_str_alias(path, file, "path", "file", "пути файла")
+    out = _resolve_str_alias(out, output, "out", "output", "пути сохранения")
     reader = _reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
         token_env=token_env, verify_tls=verify_tls, timeout=timeout, log=log,
     )
     wanted = (path or "").strip().lstrip("/")
     if not wanted:
-        return reader.refuse("укажите --path <путь к файлу в репозитории>")
+        return reader.refuse("укажите --path / --file <путь к файлу в репозитории>")
     ref, ref_source = reader.resolve_ref(ref)
     reader.say(f"файл {wanted} в {ref} ({ref_source})")
     body, reply = gitlab.repository_file(reader.client, reader.project, wanted, ref)
@@ -1669,7 +1712,8 @@ def ci_pipelines(
     status: str = "",
     source: str = "",
     sha: str = "",
-    limit: int = DEFAULT_PIPELINES_LIMIT,
+    limit: int | None = None,
+    per_page: int | None = None,
     repo: str = ".",
     project="",
     gitlab_base: str = "",
@@ -1681,6 +1725,7 @@ def ci_pipelines(
 ) -> dict:
     """List pipelines for a project or a specific MR, newest first."""
     mr_iid = _resolve_mr_iid(mr, iid)
+    resolved_limit = _resolve_limit_alias(limit, per_page)
     ref_val = (ref or "").strip()
     if mr_iid is not None and ref_val:
         raise ConfigError(
@@ -1689,7 +1734,7 @@ def ci_pipelines(
     status_val = (status or "").strip()
     source_val = (source or "").strip()
     sha_val = (sha or "").strip()
-    cap = min(max(1, int(limit or DEFAULT_PIPELINES_LIMIT)), gitlab.PER_PAGE)
+    cap = min(resolved_limit, gitlab.PER_PAGE)
     reader = _reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
         token_env=token_env, verify_tls=verify_tls, timeout=timeout, log=log,

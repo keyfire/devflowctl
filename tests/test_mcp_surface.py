@@ -662,3 +662,58 @@ def test_mcp_confluence_publish_budget_exceeded_returns_hint_in_ru_and_en(tmp_pa
                 assert "--force" in hint and "expand" in hint and "--budget" in hint and "budget" in hint
     finally:
         i18n.set_lang(None)
+
+
+def test_mcp_ux25_aliases_and_semantic_parameter_suggestions(tmp_path):
+    """MCP schemas expose confluence_get.output, repo_file.file/output, and ci_pipelines.per_page,
+    reject alias conflicts (including limit=20 vs per_page=5) before network calls, and prefer
+    semantic parameter suggestions over misleading difflib guesses.
+    """
+    prof = _write_profile(tmp_path)
+    server = mcp_server.create_server(default_profile=str(prof))
+    tools = {tool.name: tool for tool in _run(server.list_tools())}
+
+    assert "output" in mcp_server.tool_input_schema(tools["confluence_get"])["properties"]
+    rf_schema = mcp_server.tool_input_schema(tools["repo_file"])
+    assert {"path", "file", "out", "output"} <= set(rf_schema["properties"])
+    assert "path" not in (rf_schema.get("required") or ())
+    assert {"limit", "per_page"} <= set(mcp_server.tool_input_schema(tools["ci_pipelines"])["properties"])
+
+    # Pre-network conflict & missing-path checks.
+    for tool_name, args, expected_fragment in (
+        ("confluence_get", {"page": "200156", "out": "a.html", "output": "b.html"}, "output=b.html"),
+        ("confluence_get", {"page": "200156", "save": "a.html", "output": "b.html"}, "output=b.html"),
+        ("repo_file", {"path": "a.py", "file": "b.py"}, "file=b.py"),
+        ("repo_file", {"path": "a.py", "out": "a.txt", "output": "b.txt"}, "output=b.txt"),
+        ("repo_file", {"project": "acme/demo"}, "--path"),
+        ("ci_pipelines", {"limit": 20, "per_page": 5}, "per_page=5"),
+        ("ci_pipelines", {"limit": 5, "per_page": 10}, "per_page=10"),
+    ):
+        res = mcp_server.call_result_dict(_run(server.call_tool(tool_name, args)))
+        assert res["ok"] is False, (tool_name, args, res)
+        assert expected_fragment in res["error"], (tool_name, args, res)
+
+    # Semantic parameter suggestions override misleading difflib matches.
+    for tool_name, bad_arg, expected_suggestion in (
+        ("ci_artifact", "artifact_path", '"path"'),
+        ("ci_artifact", "file", '"path"'),
+        ("ci_artifact", "file_path", '"path"'),
+        ("ci_artifact", "output_path", '"out"'),
+        ("confluence_get", "output_path", '"out"'),
+        ("mr_list", "per_page", '"limit"'),
+        ("mr_list", "page_size", '"limit"'),
+        ("mr_list", "max_results", '"limit"'),
+        ("issue_search", "count", '"limit"'),
+        ("mr_get", "mr_id", '"mr"'),
+        ("ci_trace", "job_name", '"name"'),
+        ("issue_comment", "text", '"body"'),
+        ("mr_create", "text", '"description"'),
+        ("issue_create", "text", '"description_file"'),
+    ):
+        err = mcp_server.call_result_dict(_run(server.call_tool(tool_name, {bad_arg: "x"})))
+        assert err["ok"] is False, (tool_name, bad_arg, err)
+        assert expected_suggestion in err["error"], (tool_name, bad_arg, err)
+        if bad_arg == "artifact_path":
+            assert '"list_paths"' not in err["error"]
+        if bad_arg in ("file", "file_path"):
+            assert '"profile"' not in err["error"]

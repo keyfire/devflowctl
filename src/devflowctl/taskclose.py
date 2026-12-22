@@ -6684,6 +6684,26 @@ def mr_create(
 # -- Confluence: export baseline and publish prepared file ---------------------
 
 
+def _resolve_str_aliases(pairs, *, label: str) -> str:
+    """Resolve a string parameter and one or more aliases before making network calls."""
+    given: list[tuple[str, str]] = []
+    for name, value in pairs:
+        text = "" if value is None else str(value).strip()
+        if text:
+            given.append((name, text))
+    if not given:
+        return ""
+    unique = dict.fromkeys(text for _, text in given)
+    if len(unique) == 1:
+        return next(iter(unique))
+    if len(given) == 2:
+        raise ConfigError(
+            f"указаны два разных {label}: {given[0][0]}={given[0][1]} и {given[1][0]}={given[1][1]}; оставьте один"
+        )
+    details = ", ".join(f"{name}={text}" for name, text in given)
+    raise ConfigError(f"указаны разные {label}: {details}; оставьте один")
+
+
 def _resolve_str_alias(
     primary="",
     alias="",
@@ -6693,13 +6713,7 @@ def _resolve_str_alias(
     label: str,
 ) -> str:
     """Resolve a string parameter and its alias before making network calls."""
-    first = "" if primary is None else str(primary).strip()
-    second = "" if alias is None else str(alias).strip()
-    if first and second and first != second:
-        raise ConfigError(
-            f"указаны два разных {label}: {primary_name}={first} и {alias_name}={second}; оставьте один"
-        )
-    return first or second
+    return _resolve_str_aliases(((primary_name, primary), (alias_name, alias)), label=label)
 
 
 def _resolve_page_id(
@@ -6795,6 +6809,7 @@ def page_export(
     profile=None,
     out: str = "",
     save: str = "",
+    output: str = "",
     base: str = "",
     user: str = "",
     password_env: str = "",
@@ -6812,8 +6827,8 @@ def page_export(
     two versions.
     """
     page_id = _resolve_page_id(page, page_id, label="страницы Confluence")
-    out = _resolve_str_alias(
-        out, save, primary_name="out", alias_name="save", label="пути сохранения"
+    out = _resolve_str_aliases(
+        (("out", out), ("save", save), ("output", output)), label="пути сохранения"
     )
     norm_fmt = _normalize_page_format(format)
     target_ver = _positive_version(version, "номер версии (--version)")

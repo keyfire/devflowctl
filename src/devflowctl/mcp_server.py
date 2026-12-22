@@ -448,17 +448,7 @@ def _coerce_tool_arguments(tool, arguments: dict) -> dict:
 
 
 def _suggest_parameter(name: str, allowed: tuple[str, ...]) -> str | None:
-    if not allowed:
-        return None
-    matches = difflib.get_close_matches(name, allowed, n=1, cutoff=0.6)
-    if matches:
-        return matches[0]
-    norm = name.lower().replace("-", "_")
-    by_norm: dict[str, str] = {}
-    for candidate in allowed:
-        by_norm.setdefault(candidate.lower().replace("-", "_"), candidate)
-    norm_matches = difflib.get_close_matches(norm, list(by_norm), n=1, cutoff=0.6)
-    return by_norm[norm_matches[0]] if norm_matches else None
+    return declarations.suggest_parameter(name, allowed)
 
 
 def _validate_tool_arguments(

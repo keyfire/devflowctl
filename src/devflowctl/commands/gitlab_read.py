@@ -58,8 +58,8 @@ CI_ARTIFACT_HELP = (
 )
 
 REPO_FILE_HELP = (
-    "файл ветки без клона: --out пишет байты как есть (BOM и переводы строк не "
-    "трогаются); без --out текст UTF-8 попадает в отчёт полем text вместе со "
+    "файл ветки без клона (--path / --file): --out / --output пишет байты как есть (BOM и "
+    "переводы строк не трогаются); без --out текст UTF-8 попадает в отчёт полем text вместе со "
     "сведениями bom и eol – не длиннее --max-chars, иначе отказ. Ветка по умолчанию – "
     "текущая ветка каталога --repo, если он клон этого проекта, иначе целевая ветка "
     "контура. " + READ_ONLY
@@ -408,9 +408,11 @@ def repo_file(
     /,
     *,
     path="",
+    file="",  # noqa: A002 - option name --file is user-visible
     ref="",
     branch="",
     out="",
+    output="",
     max_chars=gitlabread.DEFAULT_MAX_CHARS,
     profile="",
     project="",
@@ -421,12 +423,14 @@ def repo_file(
     insecure=False,
 ):
     """Handler for the repo-file command."""
+    resolved_path = gitlabread._resolve_str_alias(path, file, "path", "file", "пути файла")
     resolved_ref = gitlabread._resolve_str_alias(ref, branch, "ref", "branch", "ветки или ревизии")
+    resolved_out = gitlabread._resolve_str_alias(out, output, "out", "output", "пути сохранения")
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return gitlabread.repo_file(
         ref=resolved_ref,
-        path=path or "",
-        out=out or "",
+        path=resolved_path,
+        out=resolved_out,
         max_chars=int(max_chars or gitlabread.DEFAULT_MAX_CHARS),
         **common,
     )
@@ -439,8 +443,13 @@ REPO_FILE = Spec(
     arguments=[
         Option(
             "--path",
-            help="путь файла в репозитории, например src/tasks/Раздел/Главная.py",
+            help="путь файла в репозитории, например src/tasks/Раздел/Главная.py (принимается и --file)",
             required=True,
+        ),
+        Option(
+            "--file",
+            alias_of="path",
+            help="синоним --path: путь файла в репозитории",
         ),
         Option(
             "--ref",
@@ -457,11 +466,16 @@ REPO_FILE = Spec(
         ),
         Option(
             "--out",
-            help="записать файл побайтно как есть – BOM и переводы строк не трогаются",
+            help="записать файл побайтно как есть – BOM и переводы строк не трогаются (принимается и --output)",
             cli_help=(
-                "записать файл побайтно как есть – BOM и переводы строк не трогаются; "
-                "отчёт – ключом --report"
+                "записать файл побайтно как есть – BOM и переводы строк не трогаются "
+                "(принимается и --output); отчёт – ключом --report"
             ),
+        ),
+        Option(
+            "--output",
+            alias_of="out",
+            help="синоним --out: записать файл побайтно как есть",
         ),
         Option(
             "--max-chars",
@@ -588,7 +602,8 @@ def ci_pipelines(
     status="",
     source="",
     sha="",
-    limit=gitlabread.DEFAULT_PIPELINES_LIMIT,
+    limit=None,
+    per_page=None,
     profile="",
     project="",
     repo=".",
@@ -598,6 +613,7 @@ def ci_pipelines(
     insecure=False,
 ):
     """Handler for the ci-pipelines command."""
+    resolved_limit = gitlabread._resolve_limit_alias(limit, per_page)
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return gitlabread.ci_pipelines(
         mr=mr,
@@ -606,7 +622,7 @@ def ci_pipelines(
         status=status or "",
         source=source or "",
         sha=sha or "",
-        limit=int(limit or gitlabread.DEFAULT_PIPELINES_LIMIT),
+        limit=resolved_limit,
         **common,
     )
 
@@ -645,8 +661,20 @@ CI_PIPELINES = Spec(
         Option(
             "--limit",
             type=int,
-            default=gitlabread.DEFAULT_PIPELINES_LIMIT,
-            help=f"сколько последних конвейеров вернуть (по умолчанию {gitlabread.DEFAULT_PIPELINES_LIMIT}, до 100)",
+            default=None,
+            help=(
+                f"сколько последних конвейеров вернуть (по умолчанию {gitlabread.DEFAULT_PIPELINES_LIMIT}, "
+                "до 100; принимается и --per-page)"
+            ),
+        ),
+        Option(
+            "--per-page",
+            type=int,
+            alias_of="limit",
+            help=(
+                f"синоним --limit: сколько последних конвейеров вернуть "
+                f"(по умолчанию {gitlabread.DEFAULT_PIPELINES_LIMIT}, до 100)"
+            ),
         ),
         *_gitlab_options(include_project=False),
     ],

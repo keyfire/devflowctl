@@ -8697,16 +8697,36 @@ def test_confluence_get_save_alias_and_conflict(tmp_path):
     assert dest.read_text(encoding="utf-8") == "<h1>Заголовок</h1><p>Текст</p>"
 
     untouched = RouteTransport()
-    with pytest.raises(ConfigError) as err:
-        taskclose.page_export(
-            "200156",
-            profile=CONTOUR,
-            out=str(tmp_path / "a.xhtml"),
-            save=str(tmp_path / "b.xhtml"),
-            client=JsonApi("https://wiki.example.com/rest/api", transport=untouched),
-        )
-    assert "out=" in str(err.value) and "save=" in str(err.value)
+    for bad_kw in (
+        {"out": str(tmp_path / "a.xhtml"), "save": str(tmp_path / "b.xhtml")},
+        {"out": str(tmp_path / "a.xhtml"), "output": str(tmp_path / "b.xhtml")},
+        {"save": str(tmp_path / "a.xhtml"), "output": str(tmp_path / "b.xhtml")},
+        {
+            "out": str(tmp_path / "a.xhtml"),
+            "save": str(tmp_path / "a.xhtml"),
+            "output": str(tmp_path / "b.xhtml"),
+        },
+    ):
+        with pytest.raises(ConfigError) as err:
+            taskclose.page_export(
+                "200156",
+                profile=CONTOUR,
+                client=JsonApi("https://wiki.example.com/rest/api", transport=untouched),
+                **bad_kw,
+            )
+        assert "пути сохранения" in str(err.value)
     assert untouched.calls == []
+
+    dest_output = tmp_path / "page-output.xhtml"
+    out_transport = RouteTransport().add("GET", "/rest/api/content/200156", 200, page_body)
+    out_report = taskclose.page_export(
+        "200156",
+        profile=CONTOUR,
+        output=str(dest_output),
+        client=JsonApi("https://wiki.example.com/rest/api", transport=out_transport),
+    )
+    assert out_report["ok"] is True
+    assert dest_output.read_text(encoding="utf-8") == "<h1>Заголовок</h1><p>Текст</p>"
 
 
 def test_mr_create_remove_and_keep_source_branch_flags(work):

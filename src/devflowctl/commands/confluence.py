@@ -190,7 +190,7 @@ CONFLUENCE_GET_HELP = (
     "выгрузить страницу Confluence в формате storage (по умолчанию), text или markdown/md "
     "(с подписями макросов status и телом макросов expand/panel/info/note/warning/code/jira), "
     "отрендеренный HTML (--view), выбранную версию (--version) либо unified diff двух версий "
-    "(--diff-version), сохранить в файл UTF-8 (--out) и показать заголовки (h1/h2)"
+    "(--diff-version), сохранить в файл UTF-8 (--out / --save / --output) и показать заголовки (h1/h2)"
 )
 
 
@@ -203,6 +203,7 @@ def confluence_get(
     profile="",
     out="",
     save="",
+    output="",
     body=False,
     format="",  # noqa: A002 - argument name is user-facing (--format)
     version=None,
@@ -217,8 +218,8 @@ def confluence_get(
 ):
     """Handler for the page export command."""
     resolved = taskclose._resolve_page_id(page, page_id, label="страницы Confluence")
-    resolved_out = taskclose._resolve_str_alias(
-        out, save, primary_name="out", alias_name="save", label="пути сохранения"
+    resolved_out = taskclose._resolve_str_aliases(
+        (("out", out), ("save", save), ("output", output)), label="пути сохранения"
     )
     contour = _profile(profile)
     runtime.say(f"Confluence GET {resolved} (контур {contour.name})")
@@ -287,11 +288,16 @@ CONFLUENCE_GET = Spec(
         ),
         Option(
             "--out",
-            help="записать содержимое страницы или diff в файл UTF-8 (принимается и --save)",
-            cli_help="записать содержимое страницы или diff в файл UTF-8 (принимается и --save); отчёт – ключом --report",
+            help="записать содержимое страницы или diff в файл UTF-8 (принимается и --save / --output)",
+            cli_help="записать содержимое страницы или diff в файл UTF-8 (принимается и --save / --output); отчёт – ключом --report",
         ),
         Option(
             "--save",
+            alias_of="out",
+            help="синоним --out: записать содержимое страницы или diff в файл UTF-8",
+        ),
+        Option(
+            "--output",
             alias_of="out",
             help="синоним --out: записать содержимое страницы или diff в файл UTF-8",
         ),

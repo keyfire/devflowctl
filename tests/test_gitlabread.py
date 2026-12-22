@@ -1964,3 +1964,68 @@ def test_repo_tree_grep_filters_before_truncation_and_validates_before_network()
     with pytest.raises(ConfigError):
         call(gitlabread.repo_tree, untouched, ref="main", grep="[unclosed")
     assert untouched.calls == []
+
+
+def test_repo_file_accepts_file_and_output_aliases_and_rejects_conflicts(tmp_path):
+    """repo-file accepts file (alias of path) and output (alias of out), rejects conflicts
+    before network calls, and refuses cleanly when neither path nor file is supplied.
+    """
+    dest = tmp_path / "saved.txt"
+    transport = RouteTransport().add("GET", "/repository/files/docs%2Freadme.md/raw", 200, b"hi\n")
+    report = call(
+        gitlabread.repo_file,
+        transport,
+        ref="main",
+        file="docs/readme.md",
+        output=str(dest),
+    )
+    assert report["ok"] is True and report["path"] == "docs/readme.md"
+    assert dest.read_bytes() == b"hi\n"
+
+    missing_path = call(gitlabread.repo_file, RouteTransport(), ref="main")
+    assert missing_path["ok"] is False and "--path" in missing_path["error"]
+
+    untouched = RouteTransport()
+    with pytest.raises(ConfigError) as err_path:
+        call(gitlabread.repo_file, untouched, path="a.py", file="b.py")
+    assert "path=a.py" in str(err_path.value) and "file=b.py" in str(err_path.value)
+
+    with pytest.raises(ConfigError) as err_out:
+        call(gitlabread.repo_file, untouched, path="a.py", out="a.txt", output="b.txt")
+    assert "out=a.txt" in str(err_out.value) and "output=b.txt" in str(err_out.value)
+    assert untouched.calls == []
+
+
+def test_ci_pipelines_per_page_alias_and_conflict_before_network(tmp_path):
+    """ci-pipelines accepts per_page as an alias for limit, detects explicit limit=20 vs
+    per_page!=20 conflicts before any HTTP request, and rejects invalid limits.
+    """
+    transport = RouteTransport().add("GET", "/projects/4242/pipelines", 200, [])
+    rep = gitlabread.ci_pipelines(
+        profile=CONTOUR, project=4242, repo=str(tmp_path), per_page=7, client=client(transport)
+    )
+    assert rep["ok"] is True
+    assert "per_page=7" in transport.calls[0]["url"]
+
+    same_transport = RouteTransport().add("GET", "/projects/4242/pipelines", 200, [])
+    rep_same = gitlabread.ci_pipelines(
+        profile=CONTOUR, project=4242, repo=str(tmp_path), limit=5, per_page=5, client=client(same_transport)
+    )
+    assert rep_same["ok"] is True
+    assert "per_page=5" in same_transport.calls[0]["url"]
+
+    untouched = RouteTransport()
+    for bad_kw in (
+        {"limit": 20, "per_page": 5},
+        {"limit": 10, "per_page": 5},
+        {"limit": 0},
+        {"per_page": 0},
+        {"per_page": -3},
+        {"per_page": True},
+        {"per_page": "abc"},
+    ):
+        with pytest.raises(ConfigError):
+            gitlabread.ci_pipelines(
+                profile=CONTOUR, project=4242, repo=str(tmp_path), client=client(untouched), **bad_kw
+            )
+    assert untouched.calls == []

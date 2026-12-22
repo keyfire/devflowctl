@@ -2002,3 +2002,90 @@ def test_confluence_publish_budget_exceeded_hint_cli_ru_and_en(tmp_path, monkeyp
         assert "hint:" in brief_en and "--budget" in brief_en
     finally:
         i18n.set_lang(None)
+
+
+def test_ux25_cli_aliases_output_file_and_per_page():
+    """confluence-get --output, repo-file --file/--output, and ci-pipelines --per-page parse
+    and enforce mutual exclusion in the CLI.
+    """
+    parser = cli.build_parser()
+
+    assert parser.parse_args(["confluence-get", "200156", "--output", "page.xml"]).out == "page.xml"
+    rf = parser.parse_args(["repo-file", "--file", "src/app.py", "--output", "out.py"])
+    assert rf.path == "src/app.py" and rf.out == "out.py"
+    assert parser.parse_args(["ci-pipelines", "--per-page", "7"]).limit == 7
+    assert parser.parse_args(["ci-pipelines"]).limit is None
+
+    for bad in (
+        ["confluence-get", "200156", "--out", "a.xml", "--output", "b.xml"],
+        ["confluence-get", "200156", "--save", "a.xml", "--output", "b.xml"],
+        ["repo-file"],
+        ["repo-file", "--path", "a.py", "--file", "b.py"],
+        ["repo-file", "--path", "a.py", "--out", "a.txt", "--output", "b.txt"],
+        ["ci-pipelines", "--limit", "5", "--per-page", "10"],
+        ["ci-pipelines", "--limit", "20", "--per-page", "20"],
+    ):
+        with pytest.raises(SystemExit):
+            parser.parse_args(bad)
+
+
+def test_cli_did_you_mean_hints_ru_and_en(capsys):
+    """Argparse errors suggest space-joined/typo commands and semantic/close flags in RU and EN,
+    leaving --help and --version untouched.
+    """
+    from devflowctl import i18n
+
+    try:
+        # --help and --version exit 0 without error hints.
+        with pytest.raises(SystemExit) as help_exit:
+            cli.build_parser().parse_args(["--help"])
+        assert help_exit.value.code == 0
+        assert "возможно," not in capsys.readouterr().out
+
+        with pytest.raises(SystemExit) as ver_exit:
+            cli.build_parser().parse_args(["--version"])
+        assert ver_exit.value.code == 0
+        assert "возможно," not in capsys.readouterr().out
+
+        # RU suggestions: space-separated subcommand, underscore subcommand, and semantic flags.
+        i18n.set_lang("ru")
+        for argv, expected_substring in (
+            (["confluence", "get", "200156"], 'возможно, имелась в виду команда "confluence-get"'),
+            (["mr", "discussion", "resolve", "12"], 'возможно, имелась в виду команда "mr-discussion-resolve"'),
+            (["confluence_get", "200156"], 'возможно, имелась в виду команда "confluence-get"'),
+            (["confluenc-get", "200156"], 'возможно, имелась в виду команда "confluence-get"'),
+            (["ci-artifact", "--job", "1", "--artifact-path", "a.xml"], 'возможно, имелся в виду ключ "--path"'),
+            (["ci-pipelines", "--per_page", "5"], 'возможно, имелся в виду ключ "--per-page"'),
+            (["mr-list", "--per-page", "5"], 'возможно, имелся в виду ключ "--limit"'),
+            (["confluence-get", "200156", "--output-path", "a.html"], 'возможно, имелся в виду ключ "--out"'),
+            (["--tiemout", "5", "profile"], 'возможно, имелся в виду ключ "--timeout"'),
+        ):
+            with pytest.raises(SystemExit) as exc:
+                cli.main(argv)
+            assert exc.value.code != 0
+            err = capsys.readouterr().err
+            assert expected_substring in err, (argv, err)
+
+        # No bogus suggestions on unrelated flags or --version on a subcommand.
+        for no_hint_argv in (
+            ["confluence-get", "200156", "--version"],
+            ["confluence-get", "200156", "--xyzzy"],
+        ):
+            with pytest.raises(SystemExit) as exc:
+                cli.main(no_hint_argv)
+            assert exc.value.code != 0
+            err = capsys.readouterr().err
+            assert "возможно," not in err, (no_hint_argv, err)
+
+        # EN suggestions via --lang en.
+        for argv, expected_substring in (
+            (["--lang", "en", "confluence", "get", "200156"], 'did you mean "confluence-get"?'),
+            (["--lang", "en", "ci-artifact", "--job", "1", "--artifact-path", "a.xml"], 'did you mean "--path"?'),
+        ):
+            with pytest.raises(SystemExit) as exc:
+                cli.main(argv)
+            assert exc.value.code != 0
+            err = capsys.readouterr().err
+            assert expected_substring in err, (argv, err)
+    finally:
+        i18n.set_lang(None)
