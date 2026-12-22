@@ -7,9 +7,20 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 2026-12-22 – 0.8.0
+## 2026-12-22 – 0.9.0
 
 ### Added
+
+- **Common parameter aliases in `confluence-get`, `repo-file`, and `ci-pipelines`.**
+  `confluence-get` and `repo-file` now accept `--output` (`output` in MCP) as an alias for
+  `--out`, `repo-file` accepts `--file` (`file` in MCP) as an alias for `--path`, and
+  `ci-pipelines` accepts `--per-page` (`per_page` in MCP) as an alias for `--limit`. Conflicting
+  values fail before any network request.
+
+- **Semantic "did you mean" hints in MCP and CLI errors.** MCP argument validation now checks
+  common semantic synonyms (`artifact_path -> path`, `output_path -> out`, `file -> path`,
+  `per_page -> limit`) before string-distance matching. CLI `argparse` errors also suggest joined
+  subcommands (such as `confluence get` -> `confluence-get`) and close or semantic flags.
 
 - **Top-level `pending` status when `mr-create` or `task-close` hits the MCP wait cap.** When a
   synchronous MCP call creates a merge request and stops waiting for a running pipeline only
@@ -23,6 +34,11 @@ day are named in the heading. The format follows
   creation, reports `version-message-ignored` in JSON, and prints a warning in CLI output.
 
 ### Fixed
+
+- **Preserving Jira `#` numbered lists around nested bullets and code blocks.** Jira markup
+  conversion now keeps `# ` lines as numbered lists when followed by nested `**` / `***`
+  bullets, indented Markdown sub-lists, or `{code}` / `{noformat}` and fenced code blocks instead
+  of turning those lines into `h1.` headings.
 
 - **Localized reference field values in `issue-create` and `issue-update`.** Jira Server and Data
   Center list localized names in `createmeta` and `editmeta` `allowedValues` for fields such as
