@@ -664,11 +664,12 @@ def test_mcp_confluence_publish_budget_exceeded_returns_hint_in_ru_and_en(tmp_pa
         i18n.set_lang(None)
 
 
-def test_mcp_ux25_aliases_and_semantic_parameter_suggestions(tmp_path):
+def test_mcp_ux25_aliases_and_semantic_parameter_suggestions(tmp_path, monkeypatch):
     """MCP schemas expose confluence_get.output, repo_file.file/output, and ci_pipelines.per_page,
     reject alias conflicts (including limit=20 vs per_page=5) before network calls, and prefer
     semantic parameter suggestions over misleading difflib guesses.
     """
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
     prof = _write_profile(tmp_path)
     server = mcp_server.create_server(default_profile=str(prof))
     tools = {tool.name: tool for tool in _run(server.list_tools())}

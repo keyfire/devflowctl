@@ -424,6 +424,8 @@ def repo_file(
 ):
     """Handler for the repo-file command."""
     resolved_path = gitlabread._resolve_str_alias(path, file, "path", "file", "пути файла")
+    if not resolved_path.lstrip("/"):
+        raise gitlabread.ConfigError("укажите --path / --file <путь к файлу в репозитории>")
     resolved_ref = gitlabread._resolve_str_alias(ref, branch, "ref", "branch", "ветки или ревизии")
     resolved_out = gitlabread._resolve_str_alias(out, output, "out", "output", "пути сохранения")
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
