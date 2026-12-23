@@ -28,7 +28,7 @@ Pass `--profile <name-or-path>` to `devflowctl mcp` to pin a default profile for
 
 | Tool | What it does |
 |---|---|
-| `issue_create` | Create a Jira issue: resolve type by name, fill role-mapped and custom screen fields, normalize Markdown and set assignee. |
+| `issue_create` | Create a Jira issue or subtask (`parent`): resolve type by name, fill role-mapped and custom screen fields, normalize Markdown and set assignee. |
 | `issue_update` | Update Jira summary, description, assignee or screen fields, or walk a multi-step status transition route. |
 | `issue_get` | Read a Jira issue card: status, links, subtasks, attachments, remote links, custom fields, edit screen and description. |
 | `issue_search` | Search Jira issues by JQL query with field selection and pagination. |

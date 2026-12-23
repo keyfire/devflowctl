@@ -225,6 +225,8 @@ PARAMETER_SYNONYMS: dict[str, tuple[str, ...]] = {
     "repository": ("project", "repo"),
     "issue_key": ("issue", "key"),
     "issue_id": ("issue", "key"),
+    "parent_issue": ("parent",),
+    "parent_key": ("parent",),
     "page_title": ("title", "page"),
     "page_name": ("title", "page"),
     "space_key": ("space",),

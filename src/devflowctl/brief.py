@@ -31,6 +31,7 @@ PLAIN_KEYS = (
     ("version-message-ignored", "внимание"),
     ("issue", "задача"),
     ("key", "ключ"),
+    ("parent", "родитель"),
     ("url", "адрес"),
     ("page", "страница"),
     ("title", "заголовок"),
@@ -2540,18 +2541,21 @@ def comment_answer(report, name: str = "") -> dict:
 
 
 def create_answer(report, name: str = "") -> dict:
-    """Compact `issue-create` output: verdict, issue key, and URL.
+    """Compact `issue-create` output: verdict, issue key, parent (if subtask), and URL.
 
     The key appears under both `key` and `issue` as in the full report. Dry-run plans
-    include `message` (issue type, summary, assignee path) and `needs`; `full` adds project,
-    type source, screen and required fields, role fields, assignee, and the re-read issue
-    card.
+    include `message` (issue type, parent if any, summary, assignee path) and `needs`;
+    `full` adds project, type source, screen and required fields, role fields, assignee,
+    and the re-read issue card.
     """
     if not isinstance(report, dict):
         return report
     if not report.get("ok"):
         return dict(report)
-    answer = _kept(report, KEEP_ALWAYS + ("mode", "status", "issue", "key", "url", "verified"))
+    answer = _kept(
+        report,
+        KEEP_ALWAYS + ("mode", "status", "issue", "key", "parent", "url", "verified"),
+    )
     if report.get("status") == "planned":
         answer.update(_kept(report, ("message", "needs", "allowed-values")))
     _markup_brief(answer, report)

@@ -102,7 +102,7 @@ MESSAGES: dict[str, dict[str, str]] = {
 }
 
 COMMAND_EN: dict[str, str] = {
-    "issue-create": "Create a Jira issue: resolve type by name, fill role-mapped and custom fields, set assignee.",
+    "issue-create": "Create a Jira issue or subtask (--parent): resolve type by name, fill role-mapped and custom fields, set assignee.",
     "issue-update": "Update a Jira issue: summary, description, assignee, status transition with resolution and transition fields.",
     "issue-get": "Read a Jira issue: status, links, subtasks, attachments, remote links, custom-fields, editmeta, description.",
     "issue-search": "Search Jira issues by JQL query (--jql, --limit, --start, --fields).",

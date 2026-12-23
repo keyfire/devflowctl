@@ -285,6 +285,20 @@ def test_both_issue_commands_take_an_assignee():
         ["issue-create", "--project", "APP", "--summary", "Тема", "--assignee", "alice"]
     )
     assert create.assignee == "alice"
+    subtask = parser.parse_args(
+        [
+            "issue-create",
+            "--project",
+            "APP",
+            "--type",
+            "Дефект",
+            "--parent",
+            "APP-100",
+            "--summary",
+            "Тема",
+        ]
+    )
+    assert subtask.parent == "APP-100" and subtask.type == "Дефект"
 
 
 def test_global_option_is_accepted_on_both_sides_of_the_subcommand():

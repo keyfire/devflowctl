@@ -224,6 +224,27 @@ def is_empty(value) -> bool:
 
 _LIST_SPLIT = re.compile(r"[,;]")
 _WORD_SPLIT = re.compile("[\\s/,.;:()\\[\\]{}\u00ab\u00bb\"'\u2013\u2014-]+")
+ISSUE_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]+-\d+$")
+
+
+def normalize_issue_key(value, *, label: str = "ключ задачи") -> str:
+    """Normalize a Jira issue key (strip and uppercase) and validate PROJECT-123 format."""
+    raw = value.get("key") if isinstance(value, dict) else value
+    text = ("" if raw is None else str(raw)).strip().upper()
+    if not text or not ISSUE_KEY_RE.match(text):
+        shown = "" if value is None else str(value).strip()
+        raise ConfigError(
+            f"некорректный {label} \"{shown}\": ожидается ключ задачи Jira вида PROJ-123"
+        )
+    return text
+
+
+def parent_key(data) -> str:
+    """Parent issue key from a Jira issue payload, or "" if not a subtask."""
+    parent = ((data or {}).get("fields") or {}).get("parent")
+    if not isinstance(parent, dict):
+        return ""
+    return str(parent.get("key") or "").strip().upper()
 
 
 def _split_list_tokens(text: str) -> list[str]:
@@ -817,6 +838,24 @@ def _by_name_value(meta: dict, raw_value) -> dict:
     return {"name": text}
 
 
+def _parent_value(meta: dict, value) -> dict:
+    """Format an issuelink parent field value for Jira REST API v2 ({"key": "<KEY>"})."""
+    name = (meta or {}).get("name") or "parent"
+    if isinstance(value, dict):
+        if value.get("key") is not None and str(value.get("key")).strip():
+            key = normalize_issue_key(
+                value["key"], label=f"ключ родительской задачи для поля \"{name}\""
+            )
+            return {"key": key}
+        if value.get("id") is not None and str(value.get("id")).strip().isdigit():
+            return {"id": str(value["id"]).strip()}
+        raise ConfigError(
+            f"поле \"{name}\" ожидает ключ родительской задачи вида PROJ-123 или {{\"key\": \"PROJ-123\"}}"
+        )
+    key = normalize_issue_key(value, label=f"ключ родительской задачи для поля \"{name}\"")
+    return {"key": key}
+
+
 def field_value(meta: dict, value):
     """Format a value according to the field's schema.
 
@@ -835,6 +874,14 @@ def field_value(meta: dict, value):
                 f"{len(value)}: {', '.join(str(item) for item in value)}"
             )
         value = value[0]
+    if kind == "issuelink":
+        system = str(schema.get("system") or "").strip().lower()
+        if system and system != "parent":
+            raise ConfigError(
+                f"поле \"{meta.get('name')}\" имеет тип \"{kind}\" – инструмент такие не заполняет; "
+                "заполните его в интерфейсе Jira"
+            )
+        return _parent_value(meta, value)
     text = str(value).strip() if not isinstance(value, (list, tuple)) else value
     if kind == "number":
         try:
@@ -927,10 +974,12 @@ def field_display(data, field_id: str):
     if raw is None:
         return None
     if isinstance(raw, dict):
-        return raw.get("value") or raw.get("name") or raw.get("id")
+        return raw.get("value") or raw.get("name") or raw.get("key") or raw.get("id")
     if isinstance(raw, list):
         return [
-            (item.get("value") or item.get("name") or item.get("id")) if isinstance(item, dict) else item
+            (item.get("value") or item.get("name") or item.get("key") or item.get("id"))
+            if isinstance(item, dict)
+            else item
             for item in raw
         ]
     return raw
@@ -1009,6 +1058,9 @@ def issue_card(data) -> dict:
         "status-id": status.get("id"),
         "type": issuetype.get("name"),
     }
+    parent = fields.get("parent")
+    if isinstance(parent, dict) and parent.get("key"):
+        card["parent"] = _other_issue(parent)
     return card
 
 
@@ -1405,6 +1457,7 @@ __all__ = [
     "BY_NAME_KINDS",
     "FIELDS",
     "ISSUE_GET_FIELDS",
+    "ISSUE_KEY_RE",
     "SEARCH_FIELDS",
     "add_comment",
     "allowed_canonical",
@@ -1445,6 +1498,8 @@ __all__ = [
     "issue_card",
     "issue_details",
     "link_card",
+    "normalize_issue_key",
+    "parent_key",
     "person_card",
     "project_card",
     "issue_types",

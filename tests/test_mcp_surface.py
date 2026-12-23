@@ -710,6 +710,8 @@ def test_mcp_ux25_aliases_and_semantic_parameter_suggestions(tmp_path, monkeypat
         ("issue_comment", "text", '"body"'),
         ("mr_create", "text", '"description"'),
         ("issue_create", "text", '"description_file"'),
+        ("issue_create", "parent_key", '"parent"'),
+        ("issue_create", "parent_issue", '"parent"'),
     ):
         err = mcp_server.call_result_dict(_run(server.call_tool(tool_name, {bad_arg: "x"})))
         assert err["ok"] is False, (tool_name, bad_arg, err)
@@ -718,3 +720,70 @@ def test_mcp_ux25_aliases_and_semantic_parameter_suggestions(tmp_path, monkeypat
             assert '"list_paths"' not in err["error"]
         if bad_arg in ("file", "file_path"):
             assert '"profile"' not in err["error"]
+
+
+def test_mcp_issue_create_subtask_parent_schema_and_dry_run(tmp_path, monkeypatch):
+    """MCP issue_create exposes optional `parent`, returns structured error on malformed parent
+    key, and returns `parent` in compact dry-run output for subtasks.
+    """
+    from devflowctl import jira
+    from fixtures import RouteTransport
+
+    prof = _write_profile(tmp_path)
+    monkeypatch.setenv("JIRA_USER", "tester")
+    monkeypatch.setenv("JIRA_PWD", "secret")
+    server = mcp_server.create_server(default_profile=str(prof))
+    tools = {tool.name: tool for tool in _run(server.list_tools())}
+    schema = mcp_server.tool_input_schema(tools["issue_create"])
+    assert "parent" in schema["properties"]
+    assert "parent" not in (schema.get("required") or ())
+
+    bad = mcp_server.call_result_dict(
+        _run(
+            server.call_tool(
+                "issue_create",
+                {"project": "APP", "summary": "Подзадача", "type": "Дефект", "parent": "bad"},
+            )
+        )
+    )
+    assert bad["ok"] is False and bad.get("hint")
+
+    meta_reply = {
+        "projects": [
+            {
+                "id": "100",
+                "key": "APP",
+                "name": "Demo App",
+                "issuetypes": [
+                    {
+                        "id": "10100",
+                        "name": "Дефект",
+                        "subtask": True,
+                        "fields": {
+                            "summary": {"name": "Тема", "required": True, "schema": {"type": "string"}},
+                            "parent": {
+                                "name": "Родительский",
+                                "required": True,
+                                "schema": {"type": "issuelink", "system": "parent"},
+                            },
+                        },
+                    }
+                ],
+            }
+        ]
+    }
+    transport = RouteTransport().add("GET", "/issue/createmeta", 200, meta_reply)
+    orig_api = jira.api
+    monkeypatch.setattr(jira, "api", lambda *a, **kw: orig_api(*a, transport=transport, **kw))
+
+    planned = mcp_server.call_result_dict(
+        _run(
+            server.call_tool(
+                "issue_create",
+                {"project": "APP", "summary": "Дефект", "type": "Дефект", "parent": "app-42"},
+            )
+        )
+    )
+    assert planned["ok"] is True and planned["status"] == "planned", planned
+    assert planned["parent"] == "APP-42"
+    assert "под APP-42" in planned["message"]

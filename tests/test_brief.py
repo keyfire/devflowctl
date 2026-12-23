@@ -1333,6 +1333,17 @@ def test_the_create_answer_is_the_key_and_the_address_of_the_new_issue():
         "needs": "--apply",
     }
 
+    subtask_created = {**CREATED, "parent": "APP-10"}
+    assert brief.create_answer(subtask_created, "issue-create")["parent"] == "APP-10"
+    subtask_planned = {
+        **planned,
+        "parent": "APP-10",
+        "message": "завести в APP подзадачу типа \"Дефект\" (10100) под APP-10 с темой \"Тема\"",
+    }
+    assert brief.create_answer(subtask_planned, "issue-create")["parent"] == "APP-10"
+    assert "родитель: APP-10" in brief.lines(subtask_created, "issue-create")
+    assert "родитель: APP-10" in brief.lines(subtask_planned, "issue-create")
+
 
 MR_CARD = {
     "iid": 62,

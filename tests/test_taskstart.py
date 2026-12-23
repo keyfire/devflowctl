@@ -3689,3 +3689,265 @@ def test_issue_update_localized_priority_by_name_and_id_sends_id_and_verifies():
         client=jira_api(bad_transport),
     )
     assert bad_report["ok"] is False and bad_report["status"] == "mismatch"
+
+
+def _createmeta_with_subtasks():
+    """Project createmeta containing both a regular task type and subtask types with a required
+    `parent` field of schema type `issuelink`, mirroring Jira Server/DC.
+    """
+    parent_meta = {
+        "name": "Родительский",
+        "required": True,
+        "fieldId": "parent",
+        "operations": ["set"],
+        "schema": {"type": "issuelink", "system": "parent"},
+    }
+    return {
+        "projects": [
+            {
+                "id": "10105",
+                "key": "APP",
+                "name": "Сервис Управления",
+                "issuetypes": [
+                    {
+                        "id": "10001",
+                        "name": "Задача",
+                        "subtask": False,
+                        "fields": {
+                            "summary": {"name": "Тема", "required": True, "schema": {"type": "string"}},
+                            "reporter": {"name": "Автор", "required": True, "schema": {"type": "user"}},
+                        },
+                    },
+                    {
+                        "id": "10100",
+                        "name": "Дефект",
+                        "subtask": True,
+                        "fields": {
+                            "summary": {"name": "Тема", "required": True, "schema": {"type": "string"}},
+                            "reporter": {"name": "Автор", "required": True, "schema": {"type": "user"}},
+                            "parent": parent_meta,
+                        },
+                    },
+                    {
+                        "id": "5",
+                        "name": "Подзадача",
+                        "subtask": True,
+                        "fields": {
+                            "summary": {"name": "Тема", "required": True, "schema": {"type": "string"}},
+                            "reporter": {"name": "Автор", "required": True, "schema": {"type": "user"}},
+                            "parent": parent_meta,
+                        },
+                    },
+                    {
+                        "id": "10200",
+                        "name": "История",
+                        "subtask": False,
+                        "fields": {
+                            "summary": {"name": "Тема", "required": True, "schema": {"type": "string"}},
+                            "reporter": {"name": "Автор", "required": True, "schema": {"type": "user"}},
+                            "parent": {**parent_meta, "required": False},
+                        },
+                    },
+                ],
+            }
+        ]
+    }
+
+
+def test_issue_create_subtask_with_parent_dry_run_apply_and_readback():
+    """Subtask creation accepts --parent (normalized to uppercase), sends parent.key on POST,
+    verifies created.parent.key on read-back, and catches read-back mismatches.
+    """
+    meta = _createmeta_with_subtasks()
+    dry_transport = jira_routes(meta)
+    planned = taskstart.issue_create(
+        "Дефект в форме",
+        profile=FULL_CONTOUR,
+        project="APP",
+        type_name="Дефект",
+        parent="  app-100  ",
+        client=jira_api(dry_transport),
+    )
+    assert planned["ok"] is True and planned["status"] == "planned", planned
+    assert planned["parent"] == "APP-100"
+    assert planned["fields"]["parent"] == "APP-100"
+    assert "подзадачу" in planned["message"] and "под APP-100" in planned["message"]
+    assert dry_transport.made("POST", "/rest/api/2/issue") is False
+
+    created_back = {
+        "id": "64181",
+        "key": "APP-101",
+        "fields": {
+            "summary": "Дефект в форме",
+            "status": {"id": "1", "name": "Открыт"},
+            "issuetype": {"id": "10100", "name": "Дефект", "subtask": True},
+            "parent": {
+                "id": "64128",
+                "key": "APP-100",
+                "fields": {"summary": "Основная задача", "status": {"name": "В работе"}},
+            },
+        },
+    }
+    apply_transport = jira_routes(meta, issue=created_back, created={"id": "64181", "key": "APP-101"})
+    report = taskstart.issue_create(
+        "Дефект в форме",
+        profile=FULL_CONTOUR,
+        project="APP",
+        type_name="Дефект",
+        parent="app-100",
+        apply=True,
+        client=jira_api(apply_transport),
+    )
+    assert report["ok"] is True and report["verified"] is True, report
+    assert report["key"] == "APP-101" and report["parent"] == "APP-100"
+    assert report["created"]["parent"]["key"] == "APP-100"
+    [post] = [call for call in apply_transport.calls if call["method"] == "POST"]
+    assert json.loads(post["data"])["fields"]["parent"] == {"key": "APP-100"}
+    [reread] = [call for call in apply_transport.calls if "/rest/api/2/issue/APP-101" in call["url"]]
+    assert "parent" in urllib.parse.parse_qs(urllib.parse.urlparse(reread["url"]).query)["fields"][0].split(",")
+
+    # Negative control: read-back mismatch if Jira drops or stores another parent.
+    wrong_back = {
+        **created_back,
+        "fields": {**created_back["fields"], "parent": {"id": "1", "key": "APP-999"}},
+    }
+    mismatch = taskstart.issue_create(
+        "Дефект в форме",
+        profile=FULL_CONTOUR,
+        project="APP",
+        type_name="Дефект",
+        parent="APP-100",
+        apply=True,
+        client=jira_api(jira_routes(meta, issue=wrong_back, created={"id": "64181", "key": "APP-101"})),
+    )
+    assert mismatch["ok"] is False and mismatch["verified"] is False
+    assert "APP-100" in mismatch["error"] and "APP-999" in mismatch["error"]
+
+
+def test_issue_create_subtask_via_fields_and_parent_conflict_rules():
+    """Passing parent via --fields works (by id or localized name), matching --parent + --fields
+    deduplicates cleanly, and conflicting values fail before POST.
+    """
+    meta = _createmeta_with_subtasks()
+    created_back = {
+        "id": "64181",
+        "key": "APP-101",
+        "fields": {
+            "summary": "Дефект",
+            "status": {"id": "1", "name": "Открыт"},
+            "issuetype": {"id": "10100", "name": "Дефект", "subtask": True},
+            "parent": {"id": "64128", "key": "APP-100"},
+        },
+    }
+    for pairs, parent_arg in (
+        ("parent=app-100", ""),
+        ("Родительский=app-100", ""),
+        ("parent=APP-100", "app-100"),
+    ):
+        transport = jira_routes(meta, issue=created_back, created={"id": "64181", "key": "APP-101"})
+        report = taskstart.issue_create(
+            "Дефект",
+            profile=FULL_CONTOUR,
+            project="APP",
+            type_name="Дефект",
+            parent=parent_arg,
+            field_pairs=pairs,
+            apply=True,
+            client=jira_api(transport),
+        )
+        assert report["ok"] is True and report["verified"] is True, (pairs, parent_arg, report)
+        assert report["parent"] == "APP-100"
+        assert report["created"]["parent"]["key"] == "APP-100"
+        [post] = [call for call in transport.calls if call["method"] == "POST"]
+        assert json.loads(post["data"])["fields"]["parent"] == {"key": "APP-100"}
+        [reread] = [call for call in transport.calls if "/rest/api/2/issue/APP-101" in call["url"]]
+        requested = urllib.parse.parse_qs(urllib.parse.urlparse(reread["url"]).query)["fields"][0].split(",")
+        assert requested.count("parent") == 1
+
+    # Conflicting --parent and --fields parent fail before POST.
+    conflict_transport = jira_routes(meta)
+    with pytest.raises(ConfigError) as exc:
+        taskstart.issue_create(
+            "Дефект",
+            profile=FULL_CONTOUR,
+            project="APP",
+            type_name="Дефект",
+            parent="APP-100",
+            field_pairs="parent=APP-102",
+            apply=True,
+            client=jira_api(conflict_transport),
+        )
+    assert "APP-100" in str(exc.value) and "APP-102" in str(exc.value)
+    assert conflict_transport.made("POST", "/rest/api/2/issue") is False
+
+
+def test_issue_create_parent_validation_for_subtask_and_non_subtask_types():
+    """Subtask types require --parent before POST, non-subtask types without parent reject
+    --parent before POST, invalid parent key fails before any network call, and non-subtask
+    types with an optional parent screen field accept both with and without --parent.
+    """
+    meta = _createmeta_with_subtasks()
+
+    # 1. Invalid parent key format fails before any HTTP request.
+    empty_transport = RouteTransport()
+    with pytest.raises(ConfigError):
+        taskstart.issue_create(
+            "Дефект",
+            profile=FULL_CONTOUR,
+            project="APP",
+            type_name="Дефект",
+            parent="bad-key",
+            client=jira_api(empty_transport),
+        )
+    assert empty_transport.calls == []
+
+    # 2. Subtask type without --parent fails cleanly in both dry-run and apply.
+    for apply_flag in (False, True):
+        transport = jira_routes(meta)
+        refused = taskstart.issue_create(
+            "Дефект",
+            profile=FULL_CONTOUR,
+            project="APP",
+            type_name="Дефект",
+            apply=apply_flag,
+            client=jira_api(transport),
+        )
+        assert refused["ok"] is False
+        assert "--parent" in refused["error"] and "Дефект" in refused["error"]
+        assert transport.made("POST", "/rest/api/2/issue") is False
+
+    # 3. Non-subtask type without parent field rejects --parent and hints subtask types.
+    for apply_flag in (False, True):
+        transport = jira_routes(meta)
+        refused = taskstart.issue_create(
+            "Обычная задача",
+            profile=FULL_CONTOUR,
+            project="APP",
+            type_name="Задача",
+            parent="APP-100",
+            apply=apply_flag,
+            client=jira_api(transport),
+        )
+        assert refused["ok"] is False
+        assert "--parent" in refused["error"] and "Дефект" in refused["error"]
+        assert transport.made("POST", "/rest/api/2/issue") is False
+
+    # 4. Non-subtask type with optional parent field on screen works with and without --parent.
+    without_parent = taskstart.issue_create(
+        "История",
+        profile=FULL_CONTOUR,
+        project="APP",
+        type_name="История",
+        client=jira_api(jira_routes(meta)),
+    )
+    assert without_parent["ok"] is True and "parent" not in without_parent
+    with_parent = taskstart.issue_create(
+        "История",
+        profile=FULL_CONTOUR,
+        project="APP",
+        type_name="История",
+        parent="APP-100",
+        client=jira_api(jira_routes(meta)),
+    )
+    assert with_parent["ok"] is True and with_parent["parent"] == "APP-100"
+    assert "под APP-100" in with_parent["message"]

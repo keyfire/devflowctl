@@ -303,7 +303,14 @@ def _named_fields(client, screen: dict, pairs: str, project: str, *, editing=Fal
         field = {"id": key, "name": meta.get("name") or key}
         given = values[key] if len(values[key]) > 1 else values[key][0]
         normalized = _normalize_allowed_input(meta, given)
-        prepared.append({**field, "value": normalized, "sent": _prepared(meta, given, field)})
+        sent = _prepared(meta, given, field)
+        if (
+            isinstance(sent, dict)
+            and (meta.get("schema") or {}).get("type") == "issuelink"
+            and sent.get("key")
+        ):
+            normalized = sent["key"]
+        prepared.append({**field, "value": normalized, "sent": sent})
     return prepared
 
 
@@ -366,6 +373,7 @@ def issue_create(
     project: str = "",
     type_name: str = "",
     type_id: str = "",
+    parent: str = "",
     description_file: str = "",
     stage: str = "",
     estimate=None,
@@ -391,6 +399,7 @@ def issue_create(
         project=project,
         type_name=type_name,
         type_id=type_id,
+        parent=parent,
         description_file=description_file,
         stage=stage,
         estimate=estimate,
@@ -417,6 +426,7 @@ def _issue_create(
     project: str = "",
     type_name: str = "",
     type_id: str = "",
+    parent: str = "",
     description_file: str = "",
     stage: str = "",
     estimate=None,
@@ -438,6 +448,11 @@ def _issue_create(
         raise ConfigError(
             "не указан проект Jira (--project), например WEB – ключ проекта, "
             "а не ключ задачи"
+        )
+    parent_arg = ("" if parent is None else str(parent)).strip()
+    if parent_arg:
+        parent_arg = jira.normalize_issue_key(
+            parent_arg, label="ключ родительской задачи (--parent)"
         )
     profile = need_profile(profile)
     project = project.strip().upper()
@@ -587,6 +602,28 @@ def _issue_create(
             }
     report["type"] = jira.type_card(chosen)
     screen = chosen.get("fields") or {}
+    is_subtask = bool(chosen.get("subtask"))
+    parent_meta = jira.screen_field(screen, "parent")
+    has_parent_field = bool(parent_meta)
+    supports_parent = is_subtask or has_parent_field
+    if parent_arg and not supports_parent:
+        subtask_names = sorted(
+            {str(item.get("name")) for item in types if item.get("subtask") and item.get("name")}
+        )
+        subtask_hint = (
+            f"; типы подзадач в {project}: " + ", ".join(subtask_names)
+            if subtask_names
+            else ""
+        )
+        return {
+            **report,
+            "ok": False,
+            "error": (
+                f"тип задачи \"{report['type']['name']}\" ({report['type']['id']}) в проекте "
+                f"{project} не является подзадачей и не имеет поля \"parent\" на экране создания – "
+                f"ключ --parent ({parent_arg}) здесь неприменим{subtask_hint}"
+            ),
+        }
 
     fields = {
         "project": {"id": meta.get("id")},
@@ -643,6 +680,46 @@ def _issue_create(
         report["screen-fields"] = [
             {"id": item["id"], "name": item["name"], "value": item["value"]} for item in named
         ]
+
+    named_parent = next((item for item in named if item["id"] == "parent"), None)
+    named_parent_key = str(named_parent["value"]).strip().upper() if named_parent else ""
+    if parent_arg and named_parent_key and parent_arg != named_parent_key:
+        raise ConfigError(
+            f"указаны разные родительские задачи: --parent {parent_arg} и "
+            f"--fields {named_parent['name']}={named_parent_key}; оставьте один вариант"
+        )
+    effective_parent = parent_arg or named_parent_key
+    if effective_parent:
+        if not named_parent:
+            fields["parent"] = (
+                jira.field_value(parent_meta, effective_parent)
+                if has_parent_field
+                else {"key": effective_parent}
+            )
+            filled["parent"] = effective_parent
+        report["parent"] = effective_parent
+    elif is_subtask:
+        return {
+            **report,
+            "ok": False,
+            "fields": filled,
+            "error": (
+                f"тип задачи \"{report['type']['name']}\" ({report['type']['id']}) в проекте "
+                f"{project} является подзадачей – укажите родительскую задачу ключом --parent "
+                f"(например, --parent {project}-123)"
+            ),
+        }
+    elif has_parent_field and parent_meta.get("required"):
+        return {
+            **report,
+            "ok": False,
+            "fields": filled,
+            "error": (
+                f"тип задачи \"{report['type']['name']}\" ({report['type']['id']}) в проекте "
+                f"{project} требует родительскую задачу – укажите её ключом --parent "
+                f"(например, --parent {project}-123)"
+            ),
+        }
 
     # Set `assignee` via the create screen field if present; otherwise use the dedicated
     # assignment endpoint after creation (some projects omit `assignee` from create screens,
@@ -723,8 +800,12 @@ def _issue_create(
             **report,
             "status": "planned",
             "message": (
-                f"завести в {project} задачу типа \"{report['type']['name']}\" "
-                f"({report['type']['id']}) с темой \"{report['summary']}\""
+                f"завести в {project} "
+                + ("подзадачу" if is_subtask else "задачу")
+                + f" типа \"{report['type']['name']}\" "
+                + f"({report['type']['id']})"
+                + (f" под {effective_parent}" if effective_parent else "")
+                + f" с темой \"{report['summary']}\""
             )
             + (
                 f"; исполнитель {assignee} – "
@@ -784,10 +865,13 @@ def _issue_create(
     # screen and returns only the key on create.
     written = list(checked.values()) + named
     wanted_fields = ",".join(
-        ["summary", "issuetype"]
-        + (["description"] if description_file else [])
-        + (["assignee"] if assignee else [])
-        + [item["id"] for item in written]
+        dict.fromkeys(
+            ["summary", "issuetype"]
+            + (["parent"] if effective_parent else [])
+            + (["description"] if description_file else [])
+            + (["assignee"] if assignee else [])
+            + [item["id"] for item in written]
+        )
     )
     data, read_reply = jira.issue(
         client, key, fields=wanted_fields, expand="renderedFields" if description_file else ""
@@ -798,6 +882,13 @@ def _issue_create(
     mismatch = []
     if (data.get("fields") or {}).get("summary") != fields["summary"]:
         mismatch.append("тема задачи записалась иначе")
+    if effective_parent:
+        stored_parent = jira.parent_key(data)
+        if stored_parent != effective_parent:
+            mismatch.append(
+                f"родительская задача не совпала: в задаче {stored_parent or 'нет'}, "
+                f"а задана {effective_parent}"
+            )
     if description_file:
         stored_desc = ((data.get("fields") or {}).get("description") or "").replace("\r\n", "\n").replace("\r", "\n")
         if stored_desc != fields["description"]:
@@ -817,6 +908,8 @@ def _issue_create(
                 f"исполнитель не назначен: в задаче {stored_login or 'никто'}, а задан {assignee}"
             )
     for item in written:
+        if effective_parent and item["id"] == "parent":
+            continue
         stored = jira.field_display(data, item["id"])
         values = stored if isinstance(stored, list) else [stored]
         values = [str(one).strip() for one in values if one is not None]

@@ -29,10 +29,10 @@ from .common import (
 # -- cycle start: issue and its project document -------------------------------
 
 ISSUE_CREATE_HELP = (
-    "завести задачу в Jira: тип разрешается по имени, поля этапа и трудозатрат – "
-    "по ролям из профиля, остальные поля экрана – ключом --fields; по умолчанию "
-    "сухой прогон. В отчёте ключ заведённой задачи лежит в \"key\" (и в \"issue\"), "
-    "адрес – в \"url\", перечитанная карточка – в \"created\""
+    "завести задачу или подзадачу (--parent) в Jira: тип разрешается по имени, поля этапа "
+    "и трудозатрат – по ролям из профиля, остальные поля экрана – ключом --fields; по "
+    "умолчанию сухой прогон. В отчёте ключ заведённой задачи лежит в \"key\" (и в \"issue\"), "
+    "родитель подзадачи – в \"parent\", адрес – в \"url\", перечитанная карточка – в \"created\""
 )
 
 
@@ -45,6 +45,7 @@ def issue_create(
     profile="",
     type="",  # noqa: A002 - argument name is user-visible (--type)
     type_id="",
+    parent="",
     description_file="",
     stage="",
     estimate=None,
@@ -68,6 +69,7 @@ def issue_create(
         project=project or "",
         type_name=type or "",
         type_id=str(type_id or ""),
+        parent=parent or "",
         description_file=description_file or "",
         stage=stage or "",
         estimate=estimate,
@@ -112,6 +114,13 @@ ISSUE_CREATE = Spec(
                 "номер типа – нужен там, где в проекте несколько типов с одним именем; "
                 "инструмент назовёт номера сам. Вместе с --type выбирает одного из тёзок, "
                 "а номер, который этому имени не принадлежит, останавливает команду"
+            ),
+        ),
+        Option(
+            "--parent",
+            help=(
+                "ключ родительской задачи для создания подзадачи, например WEB-42 "
+                "(поле parent типа issuelink; обязательно для типов подзадач с subtask: true)"
             ),
         ),
         Option(

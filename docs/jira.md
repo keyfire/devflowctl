@@ -14,7 +14,7 @@ devflowctl communicates with **Jira Server / Data Center REST API v2** (`/rest/a
 |---|---|
 | `issue-get` | Read an issue card: status, assignee, links, subtasks, comments (`--comments`), attachments (and `--download-attachments`), remote Confluence/GitLab links, custom fields, edit screen (`--editmeta`) and description. |
 | `issue-search` | Search Jira issues by JQL query (`--jql`, `--limit`, `--start`, `--fields`). |
-| `issue-create` | Create an issue: resolve issue type by name, fill role-mapped fields (`--stage`, `--document`, `--estimate`) and arbitrary `--field "Name=Value"` screen fields, normalize Markdown description and assign the issue. |
+| `issue-create` | Create an issue or subtask (`--parent`): resolve issue type by name, fill role-mapped fields (`--stage`, `--document`, `--estimate`) and arbitrary `--fields "Name=Value"` screen fields, normalize Markdown description and assign the issue. |
 | `issue-update` | Update summary, description, assignee (`--assignee` or `--unassign`) or screen fields, or walk the configured status transition route (`--status`, `--transition`, `--resolution`). |
 | `issue-transitions` | List currently available transitions from the server together with required transition-screen fields and allowed values. |
 | `issue-comment` | Post a comment from `--body` or `--body-file`, skipping duplicates when an identical comment is already the latest entry and verifying rendered HTML. |
@@ -44,7 +44,19 @@ devflowctl issue-create --project WEB --type Task \
   --description-file ./task.md --apply
 ```
 
-For any other field on the create, edit or transition screen, pass `--field "Component=Backend&Priority=High"` (or repeat `--field`). Multi-value list fields accept `&` or comma-separated allowed values while preserving literal commas inside option names that contain a comma.
+For any other field on the create, edit or transition screen, pass `--fields "Component=Backend&Priority=High"` (or repeat `--fields`). Multi-value list fields accept `&` or comma-separated allowed values while preserving literal commas inside option names that contain a comma.
+
+## Creating subtasks
+
+Pass `--parent <KEY>` (or `parent` in MCP, or `--fields "parent=<KEY>"`) to create a subtask under an existing parent issue:
+
+```bash
+devflowctl issue-create --project WEB --type Sub-task \
+  --parent WEB-42 --summary "Fix pagination offset" \
+  --description-file ./subtask.md --apply
+```
+
+Before sending `POST /rest/api/2/issue`, devflowctl normalizes and validates the parent key format (`PROJ-123`) and checks `/issue/createmeta`: subtask types (`subtask: true`) require a parent key, non-subtask types without a `parent` field on the create screen reject `--parent`, and conflicting values between `--parent` and `--fields "parent=..."` fail early. After creation, readback verifies `created.parent.key` matches the requested parent.
 
 ## Markdown to Jira Wiki Markup safety
 

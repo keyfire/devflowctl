@@ -6,7 +6,10 @@ listed on closed issues. Closed state is determined strictly by status name.
 
 from __future__ import annotations
 
+import pytest
+
 from devflowctl import jira
+from devflowctl.errors import ConfigError
 from devflowctl.httpjson import JsonApi
 
 from fixtures import (
@@ -329,3 +332,66 @@ def test_field_value_prefers_allowed_values_id_for_by_name_kinds():
     assert jira.field_value(colliding_meta, "Alpha") == {"id": "10"}
     assert jira.field_value(colliding_meta, "ALPHA") == {"id": "11"}
     assert jira.field_value(colliding_meta, "alpha") == {"name": "alpha"}
+
+
+def test_normalize_issue_key_and_parent_field_value_and_card():
+    """Parent issuelink fields accept normalized issue keys and dict specs, reject non-parent
+    issuelinks and malformed keys, and display/read back by parent key rather than numeric id.
+    """
+    assert jira.normalize_issue_key("  app-100  ") == "APP-100"
+    assert jira.normalize_issue_key({"key": "web-42"}) == "WEB-42"
+    for bad in ("", "   ", "APP", "APP-", "-123", "123", "APP-abc", "APP 123", "A-1"):
+        with pytest.raises(ConfigError):
+            jira.normalize_issue_key(bad)
+
+    parent_meta = {
+        "name": "Родительский",
+        "required": True,
+        "schema": {"type": "issuelink", "system": "parent"},
+    }
+    assert jira.field_value(parent_meta, "  app-100 ") == {"key": "APP-100"}
+    assert jira.field_value(parent_meta, {"key": "web-42"}) == {"key": "WEB-42"}
+    assert jira.field_value(parent_meta, {"id": "64128"}) == {"id": "64128"}
+    assert jira.field_value({"name": "Parent", "schema": {"type": "issuelink"}}, "app-7") == {
+        "key": "APP-7"
+    }
+
+    with pytest.raises(ConfigError):
+        jira.field_value(parent_meta, "not-a-key")
+    with pytest.raises(ConfigError):
+        jira.field_value(parent_meta, ["APP-1", "APP-2"])
+    with pytest.raises(ConfigError):
+        jira.field_value(parent_meta, {"id": "bad"})
+    with pytest.raises(ConfigError):
+        jira.field_value(
+            {"name": "Связи", "schema": {"type": "issuelink", "system": "issuelinks"}},
+            "APP-1",
+        )
+
+    subtask_data = {
+        "id": "64181",
+        "key": "APP-101",
+        "fields": {
+            "summary": "Подзадача",
+            "status": {"id": "1", "name": "Открыт"},
+            "issuetype": {"id": "10100", "name": "Дефект", "subtask": True},
+            "parent": {
+                "id": "64128",
+                "key": "APP-100",
+                "fields": {
+                    "summary": "Родительская задача",
+                    "status": {"name": "В работе"},
+                },
+            },
+        },
+    }
+    assert jira.field_display(subtask_data, "parent") == "APP-100"
+    assert jira.parent_key(subtask_data) == "APP-100"
+    assert jira.parent_key(ISSUE_DONE) == ""
+    card = jira.issue_card(subtask_data)
+    assert card["parent"] == {
+        "key": "APP-100",
+        "summary": "Родительская задача",
+        "status": "В работе",
+    }
+    assert "parent" not in jira.issue_card(ISSUE_DONE)
