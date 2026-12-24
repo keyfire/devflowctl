@@ -7,9 +7,22 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 2026-12-24 – 0.10.0
+## 2026-12-24 – 0.11.0
 
 ### Added
+
+- **Safe in-place updates with `devflowctl self-update`.** The new CLI command updates only the
+  `devflowctl` wheel from PyPI without reinstalling the environment, so injected plugins stay
+  intact. It reads the PEP 691 simple index and version pages, renames the current package before
+  unpacking with automatic rollback if a fresh child import fails, stops `devflowctl mcp` servers
+  with `--stop-holders` (or running commands too with `--stop-holders=all`), and previews updates
+  and holders via `--check` or `--dry-run`.
+
+- **Automatic detection of compound branches in `task-close`.** When `--branch` is omitted,
+  `task-close` now reuses the current `HEAD` branch of `--repo` whenever it contains the `--issue`
+  key as a bounded token, including multi-issue branches such as `bugfix/WEB-10-WEB-11`. Partial
+  prefixes, foreign project prefixes, and detached `HEAD` still fall back to the project template,
+  and an explicit `--branch` always takes precedence.
 
 - **Jira subtask creation with `--parent`.** `issue-create` and MCP `issue_create` now accept
   `--parent` (`parent`) to create subtasks under an existing issue. The command validates the key
