@@ -7,6 +7,28 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-24 – 0.10.0
+
+### Added
+
+- **Jira subtask creation with `--parent`.** `issue-create` and MCP `issue_create` now accept
+  `--parent` (`parent`) to create subtasks under an existing issue. The command validates the key
+  format up front, checks that the selected issue type supports subtasks in Jira metadata, sends
+  the `issuelink` parent field, and reads the created issue back to confirm the link.
+
+- **Better parameter hints for polling intervals and Confluence options.** Passing `--interval`
+  or `interval` to `wait` and other polling commands now suggests `--poll` (`poll`) instead of
+  `--insecure`. Unrecognized `id` in `confluence-get` now suggests `--page-id` (`page_id`), and
+  `version_comment` in `confluence-publish` suggests `--version-message` (`version_message`).
+
+### Fixed
+
+- **Global `--json` and `--brief` flags colliding with local `--output`.** Using `--json` or
+  `--brief` together with `ci-artifact`, `repo-file`, or `confluence-get` previously overwrote the
+  local `output` alias destination and failed with a conflicting path error. Global output format
+  flags now use a separate parser destination, so `--out`, `--output`, and `--json` work in any
+  order.
+
 ## 2026-12-22 – 0.9.0
 
 ### Added
