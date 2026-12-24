@@ -94,9 +94,9 @@ def test_every_tool_and_command_is_found_in_sources(guard):
     tools = guard.registered_tools()
     cmds = guard.cli_commands()
     assert len(tools) == 53
-    assert len(cmds) == 56
+    assert len(cmds) == 57
     assert "task_close" in tools and "doc_cp" in tools
-    assert "profile" in cmds and "plugins" in cmds and "mcp" in cmds
+    assert "profile" in cmds and "plugins" in cmds and "self-update" in cmds and "mcp" in cmds
 
 
 def test_variables_are_the_ones_the_code_reads(guard):

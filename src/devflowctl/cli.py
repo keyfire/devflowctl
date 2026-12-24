@@ -226,7 +226,8 @@ MULTIPLE_HELP = "(ключ можно повторить)"
 
 def _argument_kwargs(option) -> dict:
     """Convert a parameter declaration into keyword arguments for `add_argument`."""
-    kwargs = {"help": option.cli_help or option.help}
+    help_text = i18n.t(option.help_key) if getattr(option, "help_key", "") else (option.cli_help or option.help)
+    kwargs = {"help": help_text}
     if option.type is bool:
         kwargs["action"] = "store_true"
         return kwargs
@@ -234,6 +235,10 @@ def _argument_kwargs(option) -> dict:
     kwargs["default"] = option.default
     if option.choices:
         kwargs["choices"] = list(option.choices)
+    if getattr(option, "nargs", ""):
+        kwargs["nargs"] = option.nargs
+    if getattr(option, "const", None) is not None:
+        kwargs["const"] = option.const
     if option.multiple:
         # Append each occurrence; omit the default from argparse so CLI values replace rather
         # than append to it (`_run` applies the declaration default).
@@ -243,7 +248,7 @@ def _argument_kwargs(option) -> dict:
     if option.is_option:
         if option.required:
             kwargs["required"] = True
-    elif not option.required:
+    elif not option.required and "nargs" not in kwargs:
         kwargs["nargs"] = "?"
     return kwargs
 

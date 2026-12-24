@@ -42,6 +42,15 @@ pip install "devflowctl[mcp]"      # with the stdio MCP server
 
 Requires Python 3.10 or newer. On Python 3.11+ the core CLI uses only the Python standard library (`tomli` is pulled automatically on Python 3.10); the optional `[mcp]` extra adds the `mcp` SDK (`1.x` or `2.x`).
 
+To update an existing installation without touching injected plugins in the same `pipx` environment (or breaking locked files while an MCP server is open on Windows), use `devflowctl self-update`:
+
+```bash
+devflowctl self-update --check          # preview available version and live holders (--dry-run)
+devflowctl self-update                  # unpack the latest wheel and verify import in a child process
+devflowctl self-update --stop-holders   # stop devflowctl MCP servers first; use =all for running commands
+devflowctl self-update --version 0.11.0 # install an explicit release
+```
+
 <!-- installation:end -->
 
 ## Configuration

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .. import doctor, i18n, plugins
+from .. import doctor, i18n, plugins, selfupdate
 from .. import profile as profiles
 from .common import (
     PROFILE_HELP,
@@ -158,6 +158,58 @@ PLUGINS_CMD = Spec(
     handler=plugins_show,
     cli_only=True,
     arguments=[],
+)
+
+
+def self_update_run(runtime, /, *, version="", stop_holders="", check=False, dry_run=False):
+    """Safely update devflowctl from PyPI by unpacking the wheel, or check availability."""
+    if check or dry_run:
+        return selfupdate.check_update(version=(version or None), log=runtime.say)
+    before, after = selfupdate.self_update(
+        version=(version or None),
+        log=runtime.say,
+        stop=stop_holders or "",
+    )
+    return {
+        "ok": True,
+        "updated": before != after,
+        "from": before,
+        "to": after,
+    }
+
+
+SELF_UPDATE_CMD = Spec(
+    name="self-update",
+    help=i18n.MESSAGES["selfupdate.help"]["ru"],
+    handler=self_update_run,
+    cli_only=True,
+    arguments=[
+        Option(
+            "--version",
+            help=i18n.MESSAGES["selfupdate.version-help"]["ru"],
+            help_key="selfupdate.version-help",
+        ),
+        Option(
+            "--stop-holders",
+            nargs="?",
+            const=selfupdate.STOP_SERVERS,
+            choices=selfupdate.STOP_MODES,
+            help=i18n.MESSAGES["selfupdate.stop-help"]["ru"],
+            help_key="selfupdate.stop-help",
+        ),
+        Option(
+            "--check",
+            type=bool,
+            help=i18n.MESSAGES["selfupdate.check-help"]["ru"],
+            help_key="selfupdate.check-help",
+        ),
+        Option(
+            "--dry-run",
+            type=bool,
+            help=i18n.MESSAGES["selfupdate.dry-run-help"]["ru"],
+            help_key="selfupdate.dry-run-help",
+        ),
+    ],
 )
 
 

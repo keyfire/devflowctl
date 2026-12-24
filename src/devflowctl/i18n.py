@@ -41,6 +41,200 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "показать подключенные плагины профилей и команд (devflowctl.profiles / devflowctl.commands)",
         "en": "list discovered profile and command plugins (devflowctl.profiles / devflowctl.commands)",
     },
+    "selfupdate.help": {
+        "ru": "безопасно обновить devflowctl с PyPI распаковкой пакета .whl без удаления плагинов",
+        "en": "safely update devflowctl from PyPI by unpacking the wheel while keeping installed plugins",
+    },
+    "selfupdate.version-help": {
+        "ru": "установить конкретную версию (например, 0.11.0); без ключа берется последний выпуск",
+        "en": "install a specific version (for example, 0.11.0); defaults to the latest release",
+    },
+    "selfupdate.stop-help": {
+        "ru": (
+            "остановить серверы, держащие установку (MCP-сессии devflowctl), и обновиться. "
+            "Идущие команды других сессий называются по pid и не трогаются; со значением all "
+            "останавливаются и они, и такая команда оборвется без результата. Без флага "
+            "держатели только называются"
+        ),
+        "en": (
+            "stop servers holding the installation (devflowctl MCP sessions) and update. "
+            "Running commands of other sessions are named by pid and left alone; with the "
+            "value all they are stopped too, and such a command ends without a result. "
+            "Without the flag the holders are only named"
+        ),
+    },
+    "selfupdate.check-help": {
+        "ru": "только проверить наличие новой версии и держателей без скачивания и записи",
+        "en": "only check whether a newer version is available and list holders without downloading or writing",
+    },
+    "selfupdate.dry-run-help": {
+        "ru": "синоним --check: проверить обновление без скачивания, остановки процессов и изменений на диске",
+        "en": "alias of --check: check for updates without downloading, stopping processes, or writing files",
+    },
+    "selfupdate.version-not-found": {
+        "ru": "версия не найдена на PyPI",
+        "en": "the version was not found on PyPI",
+    },
+    "selfupdate.pypi-http-error": {
+        "ru": "PyPI ответил {status}",
+        "en": "PyPI responded {status}",
+    },
+    "selfupdate.pypi-unreachable": {
+        "ru": "не удалось обратиться к PyPI: {error}",
+        "en": "could not reach PyPI: {error}",
+    },
+    "selfupdate.no-wheel": {
+        "ru": "на PyPI нет пакета .whl для devflowctl {version}",
+        "en": "PyPI has no wheel for devflowctl {version}",
+    },
+    "selfupdate.already-current": {
+        "ru": "уже актуально: devflowctl {version}",
+        "en": "already current: devflowctl {version}",
+    },
+    "selfupdate.available": {
+        "ru": "доступно обновление: devflowctl {current} -> {target}",
+        "en": "update available: devflowctl {current} -> {target}",
+    },
+    "selfupdate.sources-differ": {
+        "ru": (
+            "источники PyPI расходятся: {sources}. Беру {version}: списки выпусков догоняют "
+            "новую версию за несколько минут"
+        ),
+        "en": (
+            "the PyPI sources disagree: {sources}. Taking {version}: the release listings "
+            "catch up with a new version within minutes"
+        ),
+    },
+    "selfupdate.source-simple": {
+        "ru": "простой индекс называет последней {version}",
+        "en": "the simple index names {version} as the latest",
+    },
+    "selfupdate.source-summary": {
+        "ru": "сводный JSON – {version}",
+        "en": "the JSON summary names {version}",
+    },
+    "selfupdate.source-page": {
+        "ru": "страница версии {version} уже опубликована",
+        "en": "the page of version {version} is already published",
+    },
+    "selfupdate.newer-installed": {
+        "ru": (
+            "установлена devflowctl {installed}, а PyPI пока называет последней {latest}: "
+            "списки выпусков еще не догнали новую версию. Ничего не меняю"
+        ),
+        "en": (
+            "devflowctl {installed} is installed, while PyPI still names {latest} as the "
+            "latest: the release listings have not caught up with the new version yet. "
+            "Nothing changed"
+        ),
+    },
+    "selfupdate.downloading": {
+        "ru": "скачиваю devflowctl {version} с PyPI...",
+        "en": "downloading devflowctl {version} from PyPI...",
+    },
+    "selfupdate.download-failed": {
+        "ru": "не удалось скачать пакет .whl: {error}",
+        "en": "could not download the wheel: {error}",
+    },
+    "selfupdate.unpacking": {
+        "ru": "распаковываю в {path}...",
+        "en": "unpacking into {path}...",
+    },
+    "selfupdate.done": {
+        "ru": (
+            "готово: devflowctl {before} -> {after}, импорт проверен отдельным процессом. "
+            "Перезапустите MCP-сессии (devflowctl mcp)."
+        ),
+        "en": (
+            "done: devflowctl {before} -> {after}, the import verified in a separate process. "
+            "Restart the MCP sessions (devflowctl mcp)."
+        ),
+    },
+    "selfupdate.busy": {
+        "ru": (
+            "установку сейчас не заменить – файлы заняты ({error}). {holders}. "
+            "Прежняя установка НЕ ТРОНУТА и работает"
+        ),
+        "en": (
+            "the installation cannot be replaced right now – files are held ({error}). "
+            "{holders}. The previous installation is UNTOUCHED and working"
+        ),
+    },
+    "selfupdate.holders": {
+        "ru": "Держат установку серверы: {list}",
+        "en": "Servers holding the installation: {list}",
+    },
+    "selfupdate.holders-commands": {
+        "ru": "Идут команды: {list}",
+        "en": "Commands are running: {list}",
+    },
+    "selfupdate.holders-unknown": {
+        "ru": "Определить держателей не удалось; обычно это MCP-сессии агента (devflowctl mcp)",
+        "en": (
+            "Could not tell which processes hold it; usually the agent's MCP sessions "
+            "(devflowctl mcp)"
+        ),
+    },
+    "selfupdate.advice-servers": {
+        "ru": "Закройте их и повторите, либо запустите с --stop-holders",
+        "en": "Close them and repeat, or run with --stop-holders",
+    },
+    "selfupdate.advice-close": {
+        "ru": "Закройте их и повторите",
+        "en": "Close them and repeat",
+    },
+    "selfupdate.advice-commands": {
+        "ru": (
+            "Это чужая работа, и --stop-holders ее не трогает: дождитесь конца команд и "
+            "повторите. Ключ --stop-holders=all остановит и их, но такая команда оборвется без "
+            "результата"
+        ),
+        "en": (
+            "That is someone else's work, and --stop-holders leaves it alone: wait for the "
+            "commands to finish and repeat. --stop-holders=all stops them as well, and such "
+            "a command ends without a result"
+        ),
+    },
+    "selfupdate.server-stopped": {
+        "ru": "остановлен сервер: {process}",
+        "en": "stopped the server: {process}",
+    },
+    "selfupdate.command-stopped": {
+        "ru": "остановлена команда: {process}",
+        "en": "stopped the command: {process}",
+    },
+    "selfupdate.stop-failed": {
+        "ru": "не удалось остановить {process}: {error}",
+        "en": "could not stop {process}: {error}",
+    },
+    "selfupdate.command-spared": {
+        "ru": "не трогаю идущую команду: {process}",
+        "en": "leaving a running command alone: {process}",
+    },
+    "selfupdate.process": {"ru": "процесс", "en": "process"},
+    "selfupdate.unpack-failed": {
+        "ru": "распаковка не удалась ({error}); прежняя установка возвращена на место",
+        "en": "extraction failed ({error}); the previous installation is back in place",
+    },
+    "selfupdate.unverified": {
+        "ru": "новая установка не проверилась ({reason}); возвращена прежняя версия {version}",
+        "en": (
+            "the new installation did not verify ({reason}); the previous version {version} "
+            "is back"
+        ),
+    },
+    "selfupdate.reason-version": {
+        "ru": "импорт отдал {version}",
+        "en": "the import answered {version}",
+    },
+    "selfupdate.reason-no-import": {
+        "ru": "пакет не импортируется",
+        "en": "the package does not import",
+    },
+    "selfupdate.metadata-updated": {
+        "ru": "обновлен pipx_metadata.json",
+        "en": "pipx_metadata.json updated",
+    },
     "mcp.full-help": {
         "ru": "отдать отчет целиком: без ключа ответ краткий – вердикт, ссылки и главное",
         "en": "return the full report instead of the default compact summary",
@@ -157,6 +351,7 @@ COMMAND_EN: dict[str, str] = {
     "doctor": "Compare configuration sources and credential variable presence (CLI vs MCP) without network calls or secret values.",
     "profile": "Inspect the resolved environment profile and its origin, or print an example TOML profile (--example).",
     "plugins": "List discovered profile and command plugins (devflowctl.profiles and devflowctl.commands).",
+    "self-update": "Safely update devflowctl from PyPI by unpacking the wheel while keeping installed plugins.",
     "mcp": "Start the built-in stdio MCP server for AI agents.",
 }
 

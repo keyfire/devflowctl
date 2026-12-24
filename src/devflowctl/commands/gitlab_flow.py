@@ -245,7 +245,13 @@ TASK_CLOSE = Spec(
     arguments=[
         Option("--issue", help="ключ задачи, например WEB-33", required=True),
         Option("--profile", help=PROFILE_HELP),
-        Option("--branch", help="ветка задачи (по умолчанию шаблон из профиля)"),
+        Option(
+            "--branch",
+            help=(
+                "ветка задачи (по умолчанию текущая ветка --repo, если она содержит ключ "
+                "задачи, иначе шаблон из профиля)"
+            ),
+        ),
         Option("--repo", default=".", help="каталог рабочего дерева ветки (по умолчанию текущий)"),
         Option(
             "--step",

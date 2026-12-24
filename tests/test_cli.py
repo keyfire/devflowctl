@@ -747,7 +747,7 @@ def test_credential_keys_come_from_the_one_common_declaration():
     assert all(
         "--profile" in {option.name for option in spec.arguments}
         for spec in commands.SPECS
-        if spec.name not in ("plugins",)
+        if spec.name not in ("plugins", "self-update")
     ), "--profile нужен каждой команде контура и в общий хвост пропускаемых не входит"
 
 

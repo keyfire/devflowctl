@@ -23,6 +23,7 @@ def test_mcp_server_registers_all_non_cli_only_commands():
     assert names == expected
     assert "profile" not in names
     assert "plugins" not in names
+    assert "self_update" not in names
     assert "mcp" not in names
     assert "doctor" in names
     assert "task_close" in names
@@ -800,3 +801,54 @@ def test_mcp_issue_create_subtask_parent_schema_and_dry_run(tmp_path, monkeypatc
     assert planned["ok"] is True and planned["status"] == "planned", planned
     assert planned["parent"] == "APP-42"
     assert "под APP-42" in planned["message"]
+
+
+def test_mcp_task_close_reuses_compound_current_branch(tmp_path, monkeypatch):
+    """MCP task_close without branch reuses the repo HEAD branch when it contains the issue key."""
+    import subprocess
+
+    from devflowctl import jira
+    from fixtures import RouteTransport
+
+    prof = tmp_path / "devflowctl.toml"
+    prof.write_text(
+        '[jira]\nbase = "https://issues.example.com"\ndone-status = ["Done"]\n'
+        '[gitlab]\nbase = "https://git.example.com"\n'
+        '[confluence]\nbase = "https://wiki.example.com"\nspace = "DOCS"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    repo = tmp_path / "repo"
+    subprocess.run(
+        ["git", "init", "-q", "-b", "bugfix/APP-519-APP-520-APP-521", str(repo)],
+        check=True,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+    )
+    monkeypatch.setenv("JIRA_USER", "tester")
+    monkeypatch.setenv("JIRA_PWD", "secret")
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    issue_payload = {
+        "key": "APP-519",
+        "fields": {
+            "summary": "Compound branch fix",
+            "status": {"name": "Done"},
+            "issuetype": {"id": "1", "name": "Bug"},
+        },
+    }
+    transport = RouteTransport().add("GET", "/issue/APP-519", 200, issue_payload)
+    orig_api = jira.api
+    monkeypatch.setattr(jira, "api", lambda *a, **kw: orig_api(*a, transport=transport, **kw))
+
+    server = mcp_server.create_server(default_profile=str(prof))
+    res = mcp_server.call_result_dict(
+        _run(
+            server.call_tool(
+                "task_close",
+                {"issue": "APP-519", "repo": str(repo), "step": "jira", "full": True},
+            )
+        )
+    )
+    assert res["ok"] is True, res
+    assert res["branch"] == "bugfix/APP-519-APP-520-APP-521", res
+    assert res["branch-source"] == "текущая ветка репозитория", res

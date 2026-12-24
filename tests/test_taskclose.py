@@ -5667,6 +5667,143 @@ def test_a_bug_defaults_to_bugfix_when_the_repository_is_on_master(tmp_path):
     assert report["branch"] == "bugfix/WEB-310"
 
 
+@pytest.mark.parametrize(
+    ("current_branch", "issue_key", "expected_use_head"),
+    [
+        ("bugfix/WEB-519-WEB-520-WEB-521", "WEB-519", True),
+        ("bugfix/WEB-519-WEB-520-WEB-521", "WEB-520", True),
+        ("bugfix/WEB-519-WEB-520-WEB-521", "WEB-521", True),
+        ("feature/WEB-519-fix-cache", "WEB-519", True),
+        ("WEB-519-hotfix", "WEB-519", True),
+        ("feature/WEB-519_refactor", "WEB-519", True),
+        ("bugfix/web-519-web-520", "WEB-519", True),
+        # Partial key prefixes and foreign project prefixes must not match.
+        ("bugfix/WEB-519-WEB-520-WEB-521", "WEB-51", False),
+        ("bugfix/WEB-519-WEB-520-WEB-521", "WEB-52", False),
+        ("bugfix/WEB-5190", "WEB-519", False),
+        ("bugfix/WEB-519a", "WEB-519", False),
+        ("bugfix/MYWEB-519", "WEB-519", False),
+        ("bugfix/MY_WEB-519", "WEB-519", False),
+        ("bugfix/WEB-999", "WEB-519", False),
+    ],
+)
+def test_compound_branch_matching_respects_issue_key_boundaries(
+    tmp_path, current_branch, issue_key, expected_use_head
+):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "init", "-q", "-b", current_branch, str(repo)],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+
+    run = taskclose.Closing(issue_key, "", profile=CONTOUR, repo=str(repo))
+
+    if expected_use_head:
+        assert run.branch == current_branch
+        assert run.branch_source == "текущая ветка репозитория"
+    else:
+        assert run.branch == f"feature/{issue_key}"
+        assert run.branch_source == "шаблон проекта"
+
+
+def test_detached_head_falls_back_to_branch_template(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "init", "-q", "-b", "bugfix/WEB-519-WEB-520", str(repo)],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.email", "test@example.com"],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.name", "Test"],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+    (repo / "note.txt").write_text("init\n", encoding="utf-8", newline="\n")
+    subprocess.run(
+        ["git", "-C", str(repo), "add", "."],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "-qm", "init"],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "checkout", "-q", "--detach"],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+
+    run = taskclose.Closing("WEB-519", "", profile=CONTOUR, repo=str(repo))
+
+    assert run.branch == "feature/WEB-519"
+    assert run.branch_source == "шаблон проекта"
+
+
+def test_explicit_branch_overrides_compound_current_branch(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "init", "-q", "-b", "bugfix/WEB-519-WEB-520-WEB-521", str(repo)],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+
+    run = taskclose.Closing("WEB-519", "hotfix/WEB-519", profile=CONTOUR, repo=str(repo))
+
+    assert run.branch == "hotfix/WEB-519"
+    assert run.branch_source == "аргумент --branch"
+
+
+def test_bug_issue_keeps_compound_current_branch_without_overwriting(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "init", "-q", "-b", "bugfix/WEB-519-WEB-520-WEB-521", str(repo)],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+    jira_server = ProcessJira(bug("Закрыт", key="WEB-519"))
+    report = closing(
+        repo,
+        branch="",
+        issue="WEB-519",
+        repo=str(repo),
+        profile=web_of_the_default_profile(),
+        jira_transport=jira_server,
+    ).run("jira")
+
+    assert report["ok"] is True, report
+    assert report["branch"] == "bugfix/WEB-519-WEB-520-WEB-521"
+    assert report["branch-source"] == "текущая ветка репозитория"
+
+
 # -- draft MRs: --ready flag ----------------------------------------------------
 #
 # Previously, MRs opened with mr-create --draft could not be un-drafted by the merge flow. The

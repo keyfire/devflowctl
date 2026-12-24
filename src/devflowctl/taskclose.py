@@ -612,6 +612,22 @@ class PollOutcome:
         return int(self.waited)
 
 
+def _branch_contains_issue(branch: str, issue_key: str) -> bool:
+    """Return whether `branch` contains `issue_key` as a bounded token.
+
+    Matches both exact suffix branches (`bugfix/WEB-133`) and compound or annotated
+    branches (`bugfix/WEB-133-WEB-134-WEB-135`, `feature/WEB-133-fix-cache`), while
+    rejecting partial prefixes (`WEB-13` must not match `bugfix/WEB-133`) and foreign
+    project prefixes (`MY_WEB-133` or `MYWEB-133` must not match `WEB-133`).
+    """
+    name = (branch or "").strip()
+    key = (issue_key or "").strip()
+    if not name or not key:
+        return False
+    pattern = rf"(?<![A-Za-z0-9_]){re.escape(key)}(?![A-Za-z0-9])"
+    return re.search(pattern, name, re.IGNORECASE) is not None
+
+
 class Closing:
     """State of a single run: parameters, response cache, and accumulated report."""
 
@@ -873,16 +889,17 @@ class Closing:
     def _resolve_branch(self, given: str | None) -> tuple[str, str]:
         """Issue branch name and its source.
 
-        A current branch containing the issue key takes precedence over the project
-        template; when checking a Jira bug, a `feature` template is replaced with
-        `bugfix`.
+        A current branch containing the issue key as a bounded token takes precedence
+        over the project template (including compound branches such as
+        `bugfix/WEB-10-WEB-11`); when checking a Jira bug without a matching current
+        branch, a `feature` template is replaced with `bugfix`.
         """
         named = (given or "").strip()
         if named:
             return named, "аргумент --branch"
         template = self.settings.branch_for(self.issue_key)
         current = vcs.current_branch(self.repo)
-        if current and self.issue_key and current.endswith(self.issue_key):
+        if _branch_contains_issue(current, self.issue_key):
             return current, "текущая ветка репозитория"
         return template, "шаблон проекта"
 

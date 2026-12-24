@@ -59,6 +59,9 @@ class Option:
     multiple: bool = False
     accepts_mapping: bool = False
     cli_short: str = ""
+    nargs: str = ""
+    const: object = None
+    help_key: str = ""
 
     @property
     def is_option(self) -> bool:
