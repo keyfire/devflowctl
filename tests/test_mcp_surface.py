@@ -712,6 +712,10 @@ def test_mcp_ux25_aliases_and_semantic_parameter_suggestions(tmp_path, monkeypat
         ("issue_create", "text", '"description_file"'),
         ("issue_create", "parent_key", '"parent"'),
         ("issue_create", "parent_issue", '"parent"'),
+        ("wait", "interval", '"poll"'),
+        ("wait", "poll_interval", '"poll"'),
+        ("confluence_get", "id", '"page_id"'),
+        ("confluence_publish", "version_comment", '"version_message"'),
     ):
         err = mcp_server.call_result_dict(_run(server.call_tool(tool_name, {bad_arg: "x"})))
         assert err["ok"] is False, (tool_name, bad_arg, err)
@@ -720,6 +724,15 @@ def test_mcp_ux25_aliases_and_semantic_parameter_suggestions(tmp_path, monkeypat
             assert '"list_paths"' not in err["error"]
         if bad_arg in ("file", "file_path"):
             assert '"profile"' not in err["error"]
+        if bad_arg in ("interval", "poll_interval"):
+            assert '"insecure"' not in err["error"]
+
+    # On tools without `poll`, `interval` must not suggest `insecure`.
+    no_bogus = mcp_server.call_result_dict(
+        _run(server.call_tool("confluence_get", {"page": "200156", "interval": 15}))
+    )
+    assert no_bogus["ok"] is False
+    assert '"insecure"' not in no_bogus["error"]
 
 
 def test_mcp_issue_create_subtask_parent_schema_and_dry_run(tmp_path, monkeypatch):

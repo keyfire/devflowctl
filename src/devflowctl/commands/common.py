@@ -216,6 +216,10 @@ PARAMETER_SYNONYMS: dict[str, tuple[str, ...]] = {
     "comment": ("body", "message", "text"),
     "description": ("body", "text", "message"),
     "message": ("body", "text", "version_message"),
+    "version_comment": ("version_message", "message"),
+    "change_comment": ("version_message", "message"),
+    "change_message": ("version_message", "message"),
+    "edit_comment": ("version_message", "message"),
     "branch_name": ("branch", "ref", "source"),
     "ref_name": ("ref", "branch"),
     "source_branch": ("source", "branch"),
@@ -223,6 +227,9 @@ PARAMETER_SYNONYMS: dict[str, tuple[str, ...]] = {
     "repo_path": ("project", "repo"),
     "project_path": ("project",),
     "repository": ("project", "repo"),
+    "id": ("page_id", "page", "issue", "mr", "job", "pipeline"),
+    "pageid": ("page_id", "page"),
+    "content_id": ("page_id", "page"),
     "issue_key": ("issue", "key"),
     "issue_id": ("issue", "key"),
     "parent_issue": ("parent",),
@@ -235,6 +242,12 @@ PARAMETER_SYNONYMS: dict[str, tuple[str, ...]] = {
     "pattern": ("grep", "match"),
     "regex": ("grep", "match"),
     "offset": ("start",),
+    "interval": ("poll",),
+    "poll_interval": ("poll",),
+    "polling_interval": ("poll",),
+    "poll_sec": ("poll",),
+    "poll_seconds": ("poll",),
+    "wait_interval": ("poll",),
     "timeout_seconds": ("timeout",),
     "timeout_sec": ("timeout",),
     "vars": ("var", "variables"),
@@ -258,9 +271,8 @@ def suggest_parameter(name: str, allowed) -> str | None:
     for synonym in PARAMETER_SYNONYMS.get(norm, ()):
         if synonym in by_norm and by_norm[synonym] != name:
             return by_norm[synonym]
-    matches = difflib.get_close_matches(name, candidates, n=1, cutoff=0.6)
-    if matches:
-        return matches[0]
+    # Match normalized names without leading dashes so shared "--" prefixes do not
+    # inflate similarity between unrelated flags (such as "--interval" and "--insecure").
     norm_matches = difflib.get_close_matches(norm, list(by_norm), n=1, cutoff=0.6)
     return by_norm[norm_matches[0]] if norm_matches else None
 

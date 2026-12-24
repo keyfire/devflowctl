@@ -1127,12 +1127,12 @@ def test_the_last_named_form_wins():
     ambiguity.
     """
     parser = cli.build_parser()
-    assert parser.parse_args(["task-close", "--issue", "WEB-33"]).output is None
-    assert parser.parse_args(["task-close", "--issue", "WEB-33", "--brief"]).output == "brief"
+    assert parser.parse_args(["task-close", "--issue", "WEB-33"]).output_format is None
+    assert parser.parse_args(["task-close", "--issue", "WEB-33", "--brief"]).output_format == "brief"
     both = parser.parse_args(["task-close", "--issue", "WEB-33", "--brief", "--json"])
-    assert both.output == "json"
+    assert both.output_format == "json"
     both = parser.parse_args(["--json", "task-close", "--issue", "WEB-33", "--brief"])
-    assert both.output == "brief"
+    assert both.output_format == "brief"
 
 
 def test_the_report_file_keeps_the_whole_json_even_when_stdout_is_a_summary(
@@ -1161,7 +1161,7 @@ def test_the_json_key_promises_the_same_contract_as_the_neighbouring_cli():
     # Negative check: format flags must NOT affect progress output, matching the documented
     # contract.
     parsed = cli.build_parser().parse_args(["--json", "task-close", "--issue", "WEB-33"])
-    assert parsed.output == "json" and parsed.quiet is False
+    assert parsed.output_format == "json" and parsed.quiet is False
 
 
 def test_the_report_path_reaches_the_handler_and_the_procedure(monkeypatch, tmp_path):
@@ -2101,5 +2101,115 @@ def test_cli_did_you_mean_hints_ru_and_en(capsys):
             assert exc.value.code != 0
             err = capsys.readouterr().err
             assert expected_substring in err, (argv, err)
+    finally:
+        i18n.set_lang(None)
+
+
+def test_ux27_global_json_brief_do_not_collide_with_local_output(tmp_path, monkeypatch, capsys):
+    """Global --json/--brief (output_format) must not collide with local --output (alias of --out)
+    in ci-artifact, repo-file, and confluence-get, regardless of flag order.
+    """
+    from devflowctl import gitlabread, taskclose
+
+    # Structural invariant: no command argument dest collides with global flag dests.
+    global_dests = {"timeout", "quiet", "lang", "output_format"}
+    for spec in commands.specs():
+        for opt in spec.arguments:
+            assert opt.dest not in global_dests, (spec.name, opt.dest)
+            if opt.dest == "report":
+                assert opt.report_alias, (spec.name, opt.dest)
+
+    seen: list[tuple[str, str]] = []
+
+    def fake_ci_artifact(**kwargs):
+        seen.append(("ci-artifact", kwargs["out"]))
+        return {"ok": True, "command": "ci-artifact", "out": kwargs["out"]}
+
+    def fake_repo_file(**kwargs):
+        seen.append(("repo-file", kwargs["out"]))
+        return {"ok": True, "command": "repo-file", "out": kwargs["out"]}
+
+    def fake_page_export(page_id, **kwargs):
+        seen.append(("confluence-get", kwargs["out"]))
+        return {"ok": True, "command": "confluence-get", "page": page_id, "out": kwargs["out"]}
+
+    monkeypatch.setattr(gitlabread, "ci_artifact", fake_ci_artifact)
+    monkeypatch.setattr(gitlabread, "repo_file", fake_repo_file)
+    monkeypatch.setattr(taskclose, "page_export", fake_page_export)
+
+    out_file = str(tmp_path / "saved.bin")
+
+    cases = [
+        # ci-artifact
+        (["ci-artifact", "--job", "42", "--path", "junit.xml", "--out", out_file, "--json"], "ci-artifact", out_file),
+        (["ci-artifact", "--job", "42", "--path", "junit.xml", "--output", out_file, "--json"], "ci-artifact", out_file),
+        (["--json", "ci-artifact", "--job", "42", "--path", "junit.xml", "--out", out_file], "ci-artifact", out_file),
+        (["--json", "ci-artifact", "--job", "42", "--path", "junit.xml", "--output", out_file], "ci-artifact", out_file),
+        (["ci-artifact", "--job", "42", "--path", "junit.xml", "--out", out_file, "--brief", "--json"], "ci-artifact", out_file),
+        # repo-file
+        (["repo-file", "--path", "src/app.py", "--out", out_file, "--json"], "repo-file", out_file),
+        (["repo-file", "--path", "src/app.py", "--output", out_file, "--json"], "repo-file", out_file),
+        (["--json", "repo-file", "--path", "src/app.py", "--out", out_file], "repo-file", out_file),
+        (["--json", "repo-file", "--path", "src/app.py", "--output", out_file], "repo-file", out_file),
+        (["repo-file", "--path", "src/app.py", "--json"], "repo-file", ""),
+        # confluence-get
+        (["confluence-get", "200156", "--out", out_file, "--json"], "confluence-get", out_file),
+        (["confluence-get", "200156", "--output", out_file, "--json"], "confluence-get", out_file),
+        (["--json", "confluence-get", "200156", "--out", out_file], "confluence-get", out_file),
+        (["--json", "confluence-get", "200156", "--output", out_file], "confluence-get", out_file),
+        (["confluence-get", "200156", "--json"], "confluence-get", ""),
+    ]
+
+    for argv, expected_cmd, expected_out in cases:
+        seen.clear()
+        rc = cli.main(["--quiet", *argv])
+        captured = capsys.readouterr()
+        assert rc == 0, (argv, captured.out, captured.err)
+        payload = json.loads(captured.out)
+        assert payload["ok"] is True and payload["command"] == expected_cmd
+        assert payload["out"] == expected_out
+        assert seen == [(expected_cmd, expected_out)], (argv, seen)
+
+
+def test_ux28_cli_hints_for_wait_interval_confluence_id_and_version_comment(capsys):
+    """CLI did-you-mean suggests --poll for --interval (never --insecure), --page-id for --id,
+    and --version-message for --version-comment in both RU and EN.
+    """
+    from devflowctl import i18n
+
+    try:
+        i18n.set_lang("ru")
+        for argv, expected_substring in (
+            (["wait", "--pipeline", "123", "--interval", "15"], 'возможно, имелся в виду ключ "--poll"'),
+            (["wait", "--pipeline", "123", "--poll-interval", "15"], 'возможно, имелся в виду ключ "--poll"'),
+            (["confluence-get", "--id", "200156"], 'возможно, имелся в виду ключ "--page-id"'),
+            (["confluence-publish", "page.xml", "--version-comment", "fix"], 'возможно, имелся в виду ключ "--version-message"'),
+        ):
+            with pytest.raises(SystemExit) as exc:
+                cli.main(argv)
+            assert exc.value.code != 0
+            err = capsys.readouterr().err
+            assert expected_substring in err, (argv, err)
+            assert "--insecure" not in err, (argv, err)
+
+        # On commands without --poll, --interval must not produce a bogus --insecure suggestion.
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["confluence-get", "200156", "--interval", "15"])
+        assert exc.value.code != 0
+        err = capsys.readouterr().err
+        assert "--insecure" not in err and "возможно," not in err, err
+
+        # EN hints
+        for argv, expected_substring in (
+            (["--lang", "en", "wait", "--pipeline", "123", "--interval", "15"], 'did you mean "--poll"?'),
+            (["--lang", "en", "confluence-get", "--id", "200156"], 'did you mean "--page-id"?'),
+            (["--lang", "en", "confluence-publish", "page.xml", "--version-comment", "fix"], 'did you mean "--version-message"?'),
+        ):
+            with pytest.raises(SystemExit) as exc:
+                cli.main(argv)
+            assert exc.value.code != 0
+            err = capsys.readouterr().err
+            assert expected_substring in err, (argv, err)
+            assert "--insecure" not in err, (argv, err)
     finally:
         i18n.set_lang(None)

@@ -427,7 +427,7 @@ def _add_global(parser, *, suppress: bool = False):
     )
     parser.add_argument(
         "--brief",
-        dest="output",
+        dest="output_format",
         action="store_const",
         const="brief",
         default=argparse.SUPPRESS if suppress else None,
@@ -435,7 +435,7 @@ def _add_global(parser, *, suppress: bool = False):
     )
     parser.add_argument(
         "--json",
-        dest="output",
+        dest="output_format",
         action="store_const",
         const="json",
         default=argparse.SUPPRESS,
@@ -643,7 +643,7 @@ def main(argv=None) -> int:
         return 1
     quiet = bool(getattr(args, "quiet", False)) or spec.name == "mcp"
     report = str(getattr(args, "report", None) or "")
-    form = getattr(args, "output", None) or ("brief" if spec.brief else "json")
+    form = getattr(args, "output_format", None) or ("brief" if spec.brief else "json")
     progress = None if quiet else Progress(sys.stderr)
     runtime = commands.Runtime(
         surface="cli",
@@ -677,6 +677,11 @@ def _run(args, spec, runtime, *, report: str, form: str, progress=None) -> int:
     # repeatable options appear as None and fall back to their declared defaults.
     values = {}
     for option in spec.arguments:
+        # CLI aliases share their primary option's dest in argparse, so never read a separate
+        # attribute under the alias name (protects against any global/local dest overlap).
+        if option.alias_of:
+            values[option.dest] = option.value_default
+            continue
         value = getattr(args, option.dest, option.value_default)
         values[option.dest] = option.value_default if option.multiple and value is None else value
     # For confluence-attach, --out acts as an alias for --report in regular modes, and specifies
@@ -729,7 +734,7 @@ def _run(args, spec, runtime, *, report: str, form: str, progress=None) -> int:
     # field.
     if result is None:
         return 0
-    explicit_json = getattr(args, "output", None) == "json"
+    explicit_json = getattr(args, "output_format", None) == "json"
     if isinstance(result, dict) and result.get("example") and not explicit_json:
         print(result["example"], flush=True)
         return 0
