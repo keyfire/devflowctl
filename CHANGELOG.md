@@ -7,6 +7,20 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-26 – 0.11.1
+
+### Added
+
+- **Group hints for hyphenated CLI commands.** Running a bare group prefix such as `devflowctl ci`,
+  `devflowctl mr`, or `devflowctl doc` now lists the matching hyphenated commands in a localized
+  hint instead of stopping at `invalid choice`. Space-separated calls such as
+  `devflowctl ci artifact --help` and single-command groups such as `task` and `target` point
+  directly to the exact command.
+
+- **Cleanup hint when `mr-create` stops on `__pycache__/` or `*.pyc`.** When the working tree is
+  dirty only because of Python cache files, `mr-create` keeps the safety refusal and adds a
+  localized `hint` advising to remove `__pycache__/` or add it to `.gitignore`.
+
 ## 2026-12-24 – 0.11.0
 
 ### Added
