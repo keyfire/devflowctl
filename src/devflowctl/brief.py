@@ -171,6 +171,9 @@ def _procedure(report: dict, name: str) -> list:
     for step in report.get("steps") or []:
         rows.extend(_step_rows(step, report))
     rows.append(_outcome(report))
+    if report.get("hint"):
+        label = "hint" if i18n.get_lang() == "en" else "подсказка"
+        rows.append(f"{label}: " + _one_line(report["hint"]))
     if report.get("next"):
         rows.append("дальше: " + _one_line(report["next"]))
     if report.get("report-file"):
@@ -1709,7 +1712,10 @@ def procedure_answer(report, name: str = "") -> dict:
     answer.update(_kept(report, ("issue", "branch", "target")))
     answer["steps"] = [_step_answer(step, report) for step in report["steps"]]
     answer.update(
-        _kept(report, ("stopped-at", "interrupted", "next", "report-file", "out", "report-error"))
+        _kept(
+            report,
+            ("stopped-at", "interrupted", "hint", "next", "report-file", "out", "report-error"),
+        )
     )
     return answer
 
@@ -2750,6 +2756,7 @@ def _step_answer(step: dict, report: dict) -> dict:
         row["message"] = _short(message, 160)
     for key in (
         "warning",
+        "hint",
         "needs",
         "transition-snapshots",
         "mcp-wait-capped",

@@ -1513,12 +1513,15 @@ class Closing:
             self.expected_sha = state["remote-sha"]
         else:
             if not state["clean"]:
-                return {
+                outcome = {
                     **result,
                     "status": "failed",
                     "message": "рабочее дерево не чисто – закоммитьте или спрячьте правки: "
                     + ", ".join(state["changed-files"]),
                 }
+                if _only_pycache_changes(state["changed-files"], repo=self.repo):
+                    outcome["hint"] = i18n.t("mr.dirty-pycache-hint")
+                return outcome
             if state["current-branch"] != self.branch:
                 existing_wt = vcs.find_branch_worktree(state["repo"], self.branch)
                 if existing_wt and Path(existing_wt).resolve() == Path(state["repo"]).resolve():
@@ -3116,6 +3119,8 @@ class Closing:
         }
         if tracked:
             outcome["tracked-changes"] = len(tracked)
+        if _only_pycache_changes(shown, repo=self.repo):
+            outcome["hint"] = i18n.t("mr.dirty-pycache-hint")
         return outcome
 
     def _merged_head_changes(self, state: dict) -> dict:
@@ -5861,6 +5866,56 @@ class Closing:
         return {"step": name, "status": INTERRUPTED, "message": words}
 
 
+def _is_pycache_path(path: str) -> bool:
+    """Return whether a `git status --porcelain` path belongs to `__pycache__/` or `*.pyc`."""
+    raw = str(path or "").strip()
+    if not raw:
+        return False
+    for part in raw.split(" -> "):
+        normalized = part.strip().strip('"').replace("\\", "/").strip("/")
+        if not normalized:
+            return False
+        segments = normalized.split("/")
+        if "__pycache__" in segments or segments[-1].lower().endswith(".pyc"):
+            continue
+        return False
+    return True
+
+
+def _only_pycache_changes(paths, repo: str = "") -> bool:
+    """Return True when the dirty list is non-empty and every path is `__pycache__/` or `*.pyc`.
+
+    When `git status --porcelain` collapses an untracked parent directory (e.g. `pkg/`),
+    expand that directory with `-uall` so a tree dirty solely with nested `__pycache__/`
+    files is still recognized without falsely matching real untracked files inside it.
+    """
+    items = [str(p or "").strip() for p in (paths or ()) if str(p or "").strip()]
+    if not items:
+        return False
+    for item in items:
+        if _is_pycache_path(item):
+            continue
+        unquoted = item.strip('"')
+        if repo and unquoted.endswith("/"):
+            code, out, _ = vcs.run(
+                repo,
+                *vcs.QUOTE_PATH_OFF,
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--",
+                unquoted,
+                strip=False,
+            )
+            if code != 0:
+                return False
+            nested = [line[3:].strip() for line in out.splitlines() if line.strip()]
+            if nested and all(_is_pycache_path(entry) for entry in nested):
+                continue
+        return False
+    return True
+
+
 def _record_step_stop(
     report: dict, name: str, outcome: dict, *, interrupted: str = ""
 ) -> None:
@@ -5886,6 +5941,8 @@ def _record_step_stop(
     else:
         report["ok"] = False
     report["stopped-at"] = name
+    if outcome.get("hint"):
+        report["hint"] = outcome["hint"]
 
 
 def _step_event_line(name: str, outcome: dict) -> str:

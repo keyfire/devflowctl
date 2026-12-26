@@ -2213,3 +2213,103 @@ def test_ux28_cli_hints_for_wait_interval_confluence_id_and_version_comment(caps
             assert "--insecure" not in err, (argv, err)
     finally:
         i18n.set_lang(None)
+
+
+def test_ux31_cli_space_separated_and_bare_group_prefix_hints_ru_and_en(capsys):
+    """Space-separated command prefixes (including with --help) and bare group prefixes produce
+    localized RU/EN hints across all command groups instead of only `invalid choice`.
+    """
+    from devflowctl import i18n
+
+    exact_join_cases = (
+        (["ci", "artifact", "--help"], "ci-artifact"),
+        (["mr", "create", "--help"], "mr-create"),
+        (["mr", "discussion", "resolve", "--help"], "mr-discussion-resolve"),
+        (["issue", "get", "--help"], "issue-get"),
+        (["confluence", "get", "--help"], "confluence-get"),
+        (["confluence", "comment", "resolve", "--help"], "confluence-comment-resolve"),
+        (["repo", "file", "--help"], "repo-file"),
+        (["doc", "check", "--help"], "doc-check"),
+        (["task", "close", "--help"], "task-close"),
+        (["target", "push", "--help"], "target-push"),
+        (["ci", "artifac"], "ci-artifact"),
+        (["mr", "discussion"], "mr-discussion-resolve"),
+    )
+
+    multi_group_cases = (
+        ("ci", ("ci-jobs", "ci-trace", "ci-artifact")),
+        ("mr", ("mr-create", "mr-get", "mr-list")),
+        ("issue", ("issue-create", "issue-get", "issue-search")),
+        ("confluence", ("confluence-get", "confluence-publish", "confluence-search")),
+        ("repo", ("repo-file", "repo-tree")),
+        ("doc", ("doc-new", "doc-pull", "doc-check")),
+    )
+    single_group_cases = (
+        ("task", "task-close"),
+        ("target", "target-push"),
+    )
+
+    try:
+        # RU: exact joins and typos.
+        i18n.set_lang("ru")
+        for argv, expected_cmd in exact_join_cases:
+            with pytest.raises(SystemExit) as exc:
+                cli.main(argv)
+            assert exc.value.code != 0
+            err = capsys.readouterr().err
+            assert f'возможно, имелась в виду команда "{expected_cmd}"' in err, (argv, err)
+
+        # RU: bare group prefixes (both alone and with --help).
+        for group, sample_cmds in multi_group_cases:
+            for argv in ([group], [group, "--help"]):
+                with pytest.raises(SystemExit) as exc:
+                    cli.main(argv)
+                assert exc.value.code != 0
+                err = capsys.readouterr().err
+                assert f'команды группы "{group}" пишутся через дефис' in err, (argv, err)
+                assert "возможно, имелась в виду одна из них:" in err, (argv, err)
+                for cmd_name in sample_cmds:
+                    assert cmd_name in err, (argv, cmd_name, err)
+
+        for group, only_cmd in single_group_cases:
+            for argv in ([group], [group, "--help"]):
+                with pytest.raises(SystemExit) as exc:
+                    cli.main(argv)
+                assert exc.value.code != 0
+                err = capsys.readouterr().err
+                assert f'возможно, имелась в виду команда "{only_cmd}"' in err, (argv, err)
+
+        # Unrelated unknown command must not emit a bogus suggestion.
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["xyzzy"])
+        assert exc.value.code != 0
+        err = capsys.readouterr().err
+        assert "возможно," not in err, err
+
+        # EN: exact joins, multi-command groups, and single-command groups.
+        for argv, expected_cmd in exact_join_cases:
+            with pytest.raises(SystemExit) as exc:
+                cli.main(["--lang", "en", *argv])
+            assert exc.value.code != 0
+            err = capsys.readouterr().err
+            assert f'hint: did you mean "{expected_cmd}"?' in err, (argv, err)
+
+        for group, sample_cmds in multi_group_cases:
+            for argv in (["--lang", "en", group], ["--lang", "en", group, "--help"]):
+                with pytest.raises(SystemExit) as exc:
+                    cli.main(argv)
+                assert exc.value.code != 0
+                err = capsys.readouterr().err
+                assert f'hint: "{group}" commands use hyphens' in err, (argv, err)
+                assert "did you mean one of:" in err, (argv, err)
+                for cmd_name in sample_cmds:
+                    assert cmd_name in err, (argv, cmd_name, err)
+
+        for group, only_cmd in single_group_cases:
+            with pytest.raises(SystemExit) as exc:
+                cli.main(["--lang", "en", group])
+            assert exc.value.code != 0
+            err = capsys.readouterr().err
+            assert f'hint: did you mean "{only_cmd}"?' in err, (group, err)
+    finally:
+        i18n.set_lang(None)

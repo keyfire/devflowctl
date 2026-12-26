@@ -486,26 +486,45 @@ def _find_subcommand_tokens(raw_argv: list[str]) -> list[str]:
     return tokens
 
 
-def _suggest_command(bad_cmd: str, raw_argv: list[str], cmd_names: list[str]) -> str | None:
-    """Suggest a valid subcommand for space-separated words, underscores, or typos."""
+def _suggest_commands(bad_cmd: str, raw_argv: list[str], cmd_names: list[str]) -> list[str]:
+    """Suggest valid subcommand(s) for space-separated words, bare group prefixes, underscores,
+    or typos.
+    """
     if not cmd_names:
-        return None
+        return []
     cmd_set = set(cmd_names)
     tokens = _find_subcommand_tokens(raw_argv)
-    if tokens and tokens[0] == bad_cmd:
+    has_bad_head = bool(tokens) and tokens[0].lower() == bad_cmd.lower()
+    if has_bad_head:
         if len(tokens) >= 3:
             joined3 = "-".join(tokens[:3]).lower()
             if joined3 in cmd_set:
-                return joined3
+                return [joined3]
         if len(tokens) >= 2:
             joined2 = "-".join(tokens[:2]).lower()
             if joined2 in cmd_set:
-                return joined2
+                return [joined2]
+            prefix2 = f"{joined2}-"
+            matches2 = [name for name in cmd_names if name.startswith(prefix2)]
+            if matches2:
+                return matches2
     normalized = bad_cmd.strip().lower().replace("_", "-")
     if normalized in cmd_set:
-        return normalized
+        return [normalized]
+    if normalized:
+        prefix = f"{normalized}-"
+        group_matches = [name for name in cmd_names if name.startswith(prefix)]
+        if group_matches:
+            if has_bad_head and len(tokens) >= 2:
+                for width in (3, 2):
+                    if len(tokens) >= width:
+                        joined = "-".join(tokens[:width]).lower()
+                        close = difflib.get_close_matches(joined, group_matches, n=1, cutoff=0.75)
+                        if close:
+                            return close
+            return group_matches
     matches = difflib.get_close_matches(normalized, cmd_names, n=1, cutoff=0.6)
-    return matches[0] if matches else None
+    return matches[:1]
 
 
 def _format_argparse_hint(parser: "_SuggestingParser", message: str) -> str:
@@ -521,9 +540,16 @@ def _format_argparse_hint(parser: "_SuggestingParser", message: str) -> str:
             if flag_hint:
                 return i18n.t("cli.did-you-mean-flag", suggestion=flag_hint)
             return ""
-        suggestion = _suggest_command(bad_cmd, raw_argv, list(state["subparsers"]))
-        if suggestion:
-            return i18n.t("cli.did-you-mean-command", suggestion=suggestion)
+        suggestions = _suggest_commands(bad_cmd, raw_argv, list(state["subparsers"]))
+        if len(suggestions) == 1:
+            return i18n.t("cli.did-you-mean-command", suggestion=suggestions[0])
+        if len(suggestions) > 1:
+            prefix = bad_cmd.strip().lower().replace("_", "-")
+            return i18n.t(
+                "cli.did-you-mean-command-group",
+                prefix=prefix,
+                suggestions=", ".join(suggestions),
+            )
         return ""
     if "unrecognized arguments:" in message:
         tail = message.split("unrecognized arguments:", 1)[1].strip()

@@ -29,9 +29,25 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": 'подсказка: возможно, имелась в виду команда "{suggestion}"',
         "en": 'hint: did you mean "{suggestion}"?',
     },
+    "cli.did-you-mean-command-group": {
+        "ru": 'подсказка: команды группы "{prefix}" пишутся через дефис – возможно, имелась в виду одна из них: {suggestions}',
+        "en": 'hint: "{prefix}" commands use hyphens – did you mean one of: {suggestions}?',
+    },
     "cli.did-you-mean-flag": {
         "ru": 'подсказка: возможно, имелся в виду ключ "{suggestion}"',
         "en": 'hint: did you mean "{suggestion}"?',
+    },
+    "mr.dirty-pycache-hint": {
+        "ru": (
+            "в рабочем дереве только кэш Python (__pycache__/ или *.pyc) – удалите "
+            "каталоги __pycache__/ (и файлы *.pyc) или добавьте их в .gitignore, "
+            "затем повторите команду"
+        ),
+        "en": (
+            "the working tree is dirty only with Python cache files (__pycache__/ or "
+            "*.pyc) – remove __pycache__/ (and *.pyc files) or add them to .gitignore, "
+            "then retry"
+        ),
     },
     "mcp.help": {
         "ru": "запустить встроенный сервер MCP (stdio) для ИИ-агентов (требует devflowctl[mcp])",

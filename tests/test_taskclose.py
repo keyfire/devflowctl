@@ -9092,3 +9092,130 @@ def test_mr_create_auto_resolves_existing_worktree_and_hints_when_repo_explicit(
     assert "worktree add" not in mr_step["message"]
     assert str(wt_dir.resolve()) in wt_hint["repeat"]
     assert str(wt_dir.resolve()) in rep_explicit["next"]
+
+
+def test_ux32_mr_create_pycache_only_dirty_hint_ru_and_en(work):
+    """When mr-create refuses on a dirty working tree containing only __pycache__/ or *.pyc,
+    it keeps the safety refusal and adds a localized RU/EN hint recommending cleanup or
+    .gitignore. Mixed or non-pycache changes omit that hint.
+    """
+    from devflowctl import brief, i18n
+
+    git(work, "checkout", "-qb", "feat/pycache-dirty")
+    (work / "app.py").write_text("x = 1\n", encoding="utf-8")
+    git(work, "add", "app.py")
+    git(work, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "work")
+
+    # Dirty ONLY because of untracked __pycache__/ and *.pyc.
+    pycache_dir = work / "pkg" / "__pycache__"
+    pycache_dir.mkdir(parents=True)
+    (pycache_dir / "app.cpython-314.pyc").write_bytes(b"\x00\x00")
+    (work / "stray.pyc").write_bytes(b"\x00\x00")
+
+    try:
+        # RU apply refusal includes pycache hint on step, report, compact MCP answer, and brief text.
+        i18n.set_lang("ru")
+        gl_ru = RouteTransport().add("GET", "/merge_requests?", 200, [])
+        rep_ru = taskclose.mr_create(
+            "feat/pycache-dirty",
+            profile=CONTOUR,
+            repo=str(work),
+            project="4242",
+            target="master",
+            title="Pycache dirty MR",
+            step="mr",
+            apply=True,
+            gitlab_client=gitlab_api(gl_ru),
+        )
+        assert rep_ru["ok"] is False
+        mr_ru = next(s for s in rep_ru["steps"] if s["step"] == "mr")
+        assert mr_ru["status"] == "failed"
+        assert "рабочее дерево не чисто" in mr_ru["message"]
+        assert "__pycache__/" in mr_ru["hint"] and ".gitignore" in mr_ru["hint"]
+        assert "удалите" in mr_ru["hint"]
+        assert rep_ru["hint"] == mr_ru["hint"]
+        compact_ru = brief.procedure_answer(rep_ru, "mr-create")
+        assert compact_ru["hint"] == rep_ru["hint"]
+        assert compact_ru["steps"][-1]["hint"] == mr_ru["hint"]
+        text_ru = brief.text(rep_ru, "mr-create")
+        assert "подсказка:" in text_ru and "__pycache__/" in text_ru
+
+        # EN apply refusal localizes the hint and brief label.
+        i18n.set_lang("en")
+        gl_en = RouteTransport().add("GET", "/merge_requests?", 200, [])
+        rep_en = taskclose.mr_create(
+            "feat/pycache-dirty",
+            profile=CONTOUR,
+            repo=str(work),
+            project="4242",
+            target="master",
+            title="Pycache dirty MR",
+            step="mr",
+            apply=True,
+            gitlab_client=gitlab_api(gl_en),
+        )
+        assert rep_en["ok"] is False
+        mr_en = next(s for s in rep_en["steps"] if s["step"] == "mr")
+        assert mr_en["status"] == "failed"
+        assert "рабочее дерево не чисто" in mr_en["message"]
+        assert "__pycache__/" in mr_en["hint"] and ".gitignore" in mr_en["hint"]
+        assert "remove" in mr_en["hint"]
+        assert rep_en["hint"] == mr_en["hint"]
+        text_en = brief.text(rep_en, "mr-create")
+        assert "hint:" in text_en and "__pycache__/" in text_en
+
+        # Mixed dirty tree (__pycache__/ + real file) must NOT emit the pycache-only hint.
+        (work / "real.txt").write_text("uncommitted edit\n", encoding="utf-8")
+        gl_mixed = RouteTransport().add("GET", "/merge_requests?", 200, [])
+        rep_mixed = taskclose.mr_create(
+            "feat/pycache-dirty",
+            profile=CONTOUR,
+            repo=str(work),
+            project="4242",
+            target="master",
+            title="Mixed dirty MR",
+            step="mr",
+            apply=True,
+            gitlab_client=gitlab_api(gl_mixed),
+        )
+        assert rep_mixed["ok"] is False
+        mr_mixed = next(s for s in rep_mixed["steps"] if s["step"] == "mr")
+        assert mr_mixed["status"] == "failed"
+        assert "hint" not in mr_mixed
+        assert "hint" not in rep_mixed
+    finally:
+        i18n.set_lang(None)
+
+
+def test_ux32_mr_create_uncommitted_before_mr_pycache_hint_ru_and_en(work):
+    """Fresh branch at target HEAD dirty only with __pycache__/ also attaches the localized hint."""
+    from devflowctl import i18n
+
+    git(work, "checkout", "-qb", "feat/fresh-pycache")
+    pycache_dir = work / "__pycache__"
+    pycache_dir.mkdir()
+    (pycache_dir / "mod.cpython-314.pyc").write_bytes(b"\x00\x00")
+
+    try:
+        for lang, word in (("ru", "удалите"), ("en", "remove")):
+            i18n.set_lang(lang)
+            gl = RouteTransport().add("GET", "/merge_requests?", 200, [])
+            rep = taskclose.mr_create(
+                "feat/fresh-pycache",
+                profile=CONTOUR,
+                repo=str(work),
+                project="4242",
+                target="master",
+                title="Fresh pycache MR",
+                step="mr",
+                apply=False,
+                gitlab_client=gitlab_api(gl),
+            )
+            assert rep["ok"] is False
+            mr_step = next(s for s in rep["steps"] if s["step"] == "mr")
+            assert mr_step["status"] == "blocked"
+            assert "__pycache__/" in mr_step["hint"] and ".gitignore" in mr_step["hint"]
+            assert word in mr_step["hint"]
+            assert rep["hint"] == mr_step["hint"]
+    finally:
+        i18n.set_lang(None)
