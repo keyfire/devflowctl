@@ -4495,7 +4495,23 @@ class Closing:
         if outcome.failures.any():
             result["poll-failures"] = outcome.failures.report()
         if (mr.get("state") or "") != "merged":
-            return {**result, "status": "timeout", "message": self._not_merged_words(card, outcome)}
+            mcp_fields = (
+                {"mcp-wait-capped": True, "mcp-wait-budget": int(self.mcp_budget)}
+                if not outcome.exhausted and outcome.expired and outcome.mcp_capped and self.mcp_budget is not None
+                else {}
+            )
+            mcp_prefix = (
+                f"ожидание в синхронном вызове MCP ограничено {int(self.mcp_budget)} с "
+                "(защита от 3-минутного таймаута MCP); "
+                if mcp_fields
+                else ""
+            )
+            return {
+                **result,
+                **mcp_fields,
+                "status": "timeout",
+                "message": mcp_prefix + self._not_merged_words(card, outcome),
+            }
         result["merged-by"] = (
             {"username": merger["username"], "name": merger["name"]} if merger else None
         )
@@ -4636,11 +4652,23 @@ class Closing:
                 "message": f"состояние ветки {self.target} так и не прочитано" + WAIT_MORE,
             }
         if holders:
+            mcp_fields = (
+                {"mcp-wait-capped": True, "mcp-wait-budget": int(self.mcp_budget)}
+                if outcome.expired and outcome.mcp_capped and self.mcp_budget is not None
+                else {}
+            )
+            mcp_prefix = (
+                f"ожидание в синхронном вызове MCP ограничено {int(self.mcp_budget)} с "
+                "(защита от 3-минутного таймаута MCP); "
+                if mcp_fields
+                else ""
+            )
             return {
                 **result,
+                **mcp_fields,
                 "status": "timeout",
                 "message": (
-                    f"ветка {self.target} занята за {result['waited']} с (тактов: "
+                    f"{mcp_prefix}ветка {self.target} занята за {result['waited']} с (тактов: "
                     f"{result['ticks']}{asleep_words(result.get('slept'))}): "
                     + "; ".join(holders) + WAIT_MORE
                 ),
@@ -4864,11 +4892,23 @@ class Closing:
                 "message": "конвейеры MR проекта так и не прочитаны" + WAIT_MORE,
             }
         if cards:
+            mcp_fields = (
+                {"mcp-wait-capped": True, "mcp-wait-budget": int(self.mcp_budget)}
+                if outcome.expired and outcome.mcp_capped and self.mcp_budget is not None
+                else {}
+            )
+            mcp_prefix = (
+                f"ожидание в синхронном вызове MCP ограничено {int(self.mcp_budget)} с "
+                "(защита от 3-минутного таймаута MCP); "
+                if mcp_fields
+                else ""
+            )
             return {
                 **result,
+                **mcp_fields,
                 "status": "timeout",
                 "message": (
-                    f"за {result['waited']} с (тактов: {result['ticks']}"
+                    f"{mcp_prefix}за {result['waited']} с (тактов: {result['ticks']}"
                     f"{asleep_words(result.get('slept'))}) конвейеры MR не "
                     "закончились: " + "; ".join(self._mr_pipeline_words(card) for card in cards)
                     + WAIT_MORE
@@ -5709,9 +5749,13 @@ class Closing:
             outcome = self._failed_step("wait", error)
         report["steps"].append(outcome)
         self.event(f"ожидание {kind}: {outcome['status']}")
-        report["ok"] = outcome["status"] in OK_STATUSES
-        if not report["ok"]:
-            report["stopped-at"] = "wait"
+        if outcome["status"] not in OK_STATUSES:
+            _record_step_stop(
+                report,
+                "wait",
+                outcome,
+                interrupted=str(report.get("interrupted") or ""),
+            )
         report["summary"] = [f"wait {kind}: {outcome['status']} – {outcome.get('message', '')}"]
         report["next"] = self._wait_next(kind, outcome)
         self._flush(complete=True)
@@ -5926,7 +5970,9 @@ def _record_step_stop(
     `pending` / `mcp-wait-capped` at the top level while still recording `stopped-at`.
     """
     has_failed_jobs = bool(
-        outcome.get("failed-jobs") or (outcome.get("jobs") or {}).get("failed")
+        outcome.get("failed-jobs")
+        or outcome.get("early-failed-jobs")
+        or (outcome.get("jobs") or {}).get("failed")
     )
     if (
         not interrupted
@@ -6575,6 +6621,7 @@ def mr_create(
     source: str = "",
     *,
     branch: str = "",
+    source_branch: str = "",
     profile=None,
     issue: str = "",
     draft: bool = False,
@@ -6588,6 +6635,7 @@ def mr_create(
     repo_explicit: bool | None = None,
     project: str = "",
     target: str = "",
+    target_branch: str = "",
     apply: bool = False,
     force: bool = False,
     merge: bool = False,
@@ -6639,14 +6687,30 @@ def mr_create(
     """
     raw_source = (source or "").strip()
     raw_branch = (branch or "").strip()
-    source = _resolve_str_alias(
-        raw_source, raw_branch, primary_name="source", alias_name="branch", label="ветки MR"
+    raw_source_branch = (source_branch or "").strip()
+    source = _resolve_str_aliases(
+        (("source", raw_source), ("branch", raw_branch), ("source_branch", raw_source_branch)),
+        label="ветки MR",
+    )
+    target = _resolve_str_alias(
+        target,
+        target_branch,
+        primary_name="target",
+        alias_name="target_branch",
+        label="целевой ветки",
     )
     _reject_repo_slug(repo, project)
     explicit_source = bool(source)
     explicit_project = bool(str(project or "").strip())
     explicit_target = bool((target or "").strip())
-    source_note = "аргумент --branch" if (raw_branch and not raw_source) else "аргумент --source"
+    if raw_source:
+        source_note = "аргумент --source"
+    elif raw_branch:
+        source_note = "аргумент --branch"
+    elif raw_source_branch:
+        source_note = "аргумент --source-branch"
+    else:
+        source_note = "аргумент --source"
     if not source:
         source, source_note = _current_source(repo)
         if log:
@@ -6794,19 +6858,17 @@ def _resolve_page_id(
     page="",
     page_id="",
     *,
+    id_alias="",
     required: bool = True,
     label: str = "страницы Confluence",
 ) -> str:
-    """Resolve `page` and its alias `page_id` to a single ID, raising ConfigError on conflict
-    before making network calls.
+    """Resolve `page` and its aliases (`page_id`, `id`) to a single ID, raising ConfigError on
+    conflict before making network calls.
     """
-    first = "" if page is None else str(page).strip()
-    second = "" if page_id is None else str(page_id).strip()
-    if first and second and first != second:
-        raise ConfigError(
-            f"указаны два разных идентификатора страницы: page={first} и page_id={second}; оставьте один"
-        )
-    resolved = first or second
+    resolved = _resolve_str_aliases(
+        (("page", page), ("page_id", page_id), ("id", id_alias)),
+        label="идентификатора страницы",
+    )
     if required and not resolved:
         raise ConfigError(f"не указан идентификатор {label}")
     return resolved

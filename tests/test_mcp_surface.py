@@ -715,7 +715,8 @@ def test_mcp_ux25_aliases_and_semantic_parameter_suggestions(tmp_path, monkeypat
         ("issue_create", "parent_issue", '"parent"'),
         ("wait", "interval", '"poll"'),
         ("wait", "poll_interval", '"poll"'),
-        ("confluence_get", "id", '"page_id"'),
+        ("doc_pull", "id", '"page_id"'),
+        ("confluence_get", "content_id", '"page_id"'),
         ("confluence_publish", "version_comment", '"version_message"'),
     ):
         err = mcp_server.call_result_dict(_run(server.call_tool(tool_name, {bad_arg: "x"})))
@@ -852,3 +853,114 @@ def test_mcp_task_close_reuses_compound_current_branch(tmp_path, monkeypatch):
     assert res["ok"] is True, res
     assert res["branch"] == "bugfix/APP-519-APP-520-APP-521", res
     assert res["branch-source"] == "текущая ветка репозитория", res
+
+
+def test_mcp_ux34_aliases_schemas_pre_network_conflicts_and_dispatch(tmp_path, monkeypatch):
+    """MCP exposes file_path on repo_file, id on confluence-* page tools, max_results on
+    issue_search, and source_branch/target_branch on mr_create, rejecting conflicts before
+    network calls and dispatching aliased calls cleanly.
+    """
+    from devflowctl import gitlabread, searchops, taskclose
+
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("CONFLUENCE_PWD", raising=False)
+    monkeypatch.delenv("JIRA_PWD", raising=False)
+    prof = _write_profile(tmp_path)
+    server = mcp_server.create_server(default_profile=str(prof))
+    tools = {tool.name: tool for tool in _run(server.list_tools())}
+
+    # Schema checks.
+    assert "file_path" in mcp_server.tool_input_schema(tools["repo_file"])["properties"]
+    assert "max_results" in mcp_server.tool_input_schema(tools["issue_search"])["properties"]
+    mr_props = mcp_server.tool_input_schema(tools["mr_create"])["properties"]
+    assert {"source", "branch", "source_branch", "target", "target_branch"} <= set(mr_props)
+    for conf_tool in (
+        "confluence_get",
+        "confluence_versions",
+        "confluence_children",
+        "confluence_publish",
+        "confluence_attach",
+        "confluence_tasks",
+        "confluence_comments",
+    ):
+        schema = mcp_server.tool_input_schema(tools[conf_tool])
+        assert {"page", "page_id", "id"} <= set(schema["properties"]), conf_tool
+        assert "page" not in (schema.get("required") or ()), conf_tool
+
+    # Pre-network conflict checks (no tokens set; errors must come from alias validation, not auth).
+    for tool_name, args, expected_fragment in (
+        ("repo_file", {"path": "a.py", "file_path": "b.py"}, "file_path=b.py"),
+        ("repo_file", {"file": "a.py", "file_path": "b.py"}, "file_path=b.py"),
+        ("confluence_children", {"page": "111", "id": "222"}, "id=222"),
+        ("confluence_children", {"page_id": "111", "id": "222"}, "id=222"),
+        ("confluence_get", {"page": "111", "id": "222"}, "id=222"),
+        ("confluence_comments", {"page_id": "111", "id": "222"}, "id=222"),
+        ("confluence_versions", {"page": "111", "id": "222"}, "id=222"),
+        ("confluence_tasks", {"page_id": "111", "id": "222"}, "id=222"),
+        ("confluence_attach", {"page": "111", "id": "222"}, "id=222"),
+        ("confluence_publish", {"page_id": "111", "id": "222"}, "id=222"),
+        ("issue_search", {"jql": "project = WEB", "limit": 20, "max_results": 5}, "max_results=5"),
+        ("issue_search", {"jql": "project = WEB", "limit": 5, "max_results": 10}, "max_results=10"),
+        ("mr_create", {"source": "feat/a", "source_branch": "feat/b"}, "source_branch=feat/b"),
+        ("mr_create", {"branch": "feat/a", "source_branch": "feat/b"}, "source_branch=feat/b"),
+        ("mr_create", {"source": "feat/a", "target": "main", "target_branch": "dev"}, "target_branch=dev"),
+    ):
+        res = mcp_server.call_result_dict(_run(server.call_tool(tool_name, args)))
+        assert res["ok"] is False, (tool_name, args, res)
+        assert expected_fragment in res["error"], (tool_name, args, res)
+
+    # Dispatch checks via aliased parameter names.
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(
+        gitlabread,
+        "repo_file",
+        lambda **kw: (seen.__setitem__("repo_file", kw["path"]) or {"ok": True, "path": kw["path"]}),
+    )
+    monkeypatch.setattr(
+        taskclose,
+        "page_children",
+        lambda page_id, **kw: (seen.__setitem__("children", page_id) or {"ok": True, "page": page_id, "children": []}),
+    )
+    monkeypatch.setattr(
+        taskclose,
+        "page_comments",
+        lambda page_id, **kw: (seen.__setitem__("comments", page_id) or {"ok": True, "page": page_id, "comments": []}),
+    )
+    monkeypatch.setattr(
+        searchops,
+        "issue_search",
+        lambda jql, **kw: (seen.__setitem__("issue_search", kw["limit"]) or {"ok": True, "jql": jql, "total": 0, "shown": 0, "issues": []}),
+    )
+    monkeypatch.setattr(
+        taskclose,
+        "mr_create",
+        lambda source="", **kw: (
+            seen.__setitem__("mr_create", (kw.get("source_branch") or source, kw.get("target")))
+            or {"ok": True, "steps": []}
+        ),
+    )
+
+    assert mcp_server.call_result_dict(
+        _run(server.call_tool("repo_file", {"file_path": "src/main.py"}))
+    )["ok"] is True
+    assert seen["repo_file"] == "src/main.py"
+
+    assert mcp_server.call_result_dict(
+        _run(server.call_tool("confluence_children", {"id": "200537"}))
+    )["ok"] is True
+    assert seen["children"] == "200537"
+
+    assert mcp_server.call_result_dict(
+        _run(server.call_tool("confluence_comments", {"id": "200538"}))
+    )["ok"] is True
+    assert seen["comments"] == "200538"
+
+    assert mcp_server.call_result_dict(
+        _run(server.call_tool("issue_search", {"jql": "project = WEB", "max_results": 7}))
+    )["ok"] is True
+    assert seen["issue_search"] == 7
+
+    assert mcp_server.call_result_dict(
+        _run(server.call_tool("mr_create", {"source_branch": "feat/ux34", "target_branch": "release"}))
+    )["ok"] is True
+    assert seen["mr_create"] == ("feat/ux34", "release")

@@ -13,7 +13,7 @@ devflowctl orchestrates **GitLab REST API v4** (`/api/v4`) together with your lo
 | Command | Purpose |
 |---|---|
 | `task-close` | End-to-end task closure: verify branch sync and clean tree (without `--branch`, reuses the current `HEAD` branch of `--repo` when it contains the `--issue` key as a bounded token, including compound branches such as `bugfix/WEB-10-WEB-11`) -> push branch -> create/reuse merge request -> evaluate CI rules and wait for head pipeline -> merge -> confirm ancestry -> transition Jira issue. |
-| `mr-create` | Create or reuse a merge request for the source branch (`--source` / `--branch`, draft or ready, `--reviewer`, `--skip-ci`, `--remove-source-branch` / `--keep-source-branch`; resolves an existing linked worktree automatically when `--repo` is omitted, and works without a local clone when `--project` and `--source` are explicit, resolving the target branch automatically from GitLab when `--target` is omitted from an unrelated repo), validate issue keys and `.gitlab-ci.yml` rules, and optionally wait and merge when `--merge --force` is passed. |
+| `mr-create` | Create or reuse a merge request for the source branch (`--source` / `--branch` / `--source-branch`, `--target` / `--target-branch`, draft or ready, `--reviewer`, `--skip-ci`, `--remove-source-branch` / `--keep-source-branch`; resolves an existing linked worktree automatically when `--repo` is omitted, and works without a local clone when `--project` and `--source` are explicit, resolving the target branch automatically from GitLab when `--target` is omitted from an unrelated repo), validate issue keys and `.gitlab-ci.yml` rules, and optionally wait and merge when `--merge --force` is passed. |
 | `mr-list` | List project merge requests with state, author, reviewer, source/target branch, search and draft filters. |
 | `mr-get` | Read merge request state, draft flag, conflict status, discussion counters and head pipeline summary. |
 | `mr-update` | Update title (`--title`), description (`--description` or `--description-file`), reviewer (`--reviewer`) or toggle `--draft` / `--ready` on an existing merge request. |
@@ -22,7 +22,7 @@ devflowctl orchestrates **GitLab REST API v4** (`/api/v4`) together with your lo
 | `mr-comment` | Open a general or inline diff discussion (`--new-path`, `--new-line`, `--old-path`, `--old-line`), or reply to `--discussion` (optionally resolving it with `--resolve`). |
 | `mr-discussion-resolve` | Resolve or reopen (`--reopen`) a single discussion thread (`--discussion`) or all open threads (`--all-open`) on a merge request. |
 | `target-push` | Push a single-commit fast-forward update to the target branch only after active merge request pipelines finish so running jobs are not invalidated. |
-| `wait` | Wait for merge request completion, target-branch unlock, head pipeline completion or an explicit `--pipeline` ID with wall-clock sleep compensation. |
+| `wait` | Wait for merge request completion, target-branch unlock, head pipeline completion or an explicit `--pipeline` ID with wall-clock sleep compensation (returns `ok: true` with `pending: true` when a synchronous MCP call hits the 120-second wait cap with no failed jobs). |
 
 ## Guardrails before merge
 

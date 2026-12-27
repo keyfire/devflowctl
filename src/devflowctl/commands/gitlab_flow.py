@@ -420,6 +420,7 @@ def mr_create(
     *,
     source="",
     branch="",
+    source_branch="",
     profile="",
     issue="",
     draft=False,
@@ -432,6 +433,7 @@ def mr_create(
     repo=None,
     project="",
     target="",
+    target_branch="",
     apply=False,
     force=False,
     merge=False,
@@ -456,8 +458,16 @@ def mr_create(
     insecure=False,
 ):
     """Command handler: collect parameters and delegate to taskclose."""
-    resolved_source = taskclose._resolve_str_alias(
-        source, branch, primary_name="source", alias_name="branch", label="ветки MR"
+    resolved_source = taskclose._resolve_str_aliases(
+        (("source", source), ("branch", branch), ("source_branch", source_branch)),
+        label="ветки MR",
+    )
+    resolved_target = taskclose._resolve_str_alias(
+        target,
+        target_branch,
+        primary_name="target",
+        alias_name="target_branch",
+        label="целевой ветки",
     )
     repo_explicit = bool(repo is not None and str(repo).strip())
     repo_arg = str(repo).strip() if repo_explicit else "."
@@ -477,6 +487,7 @@ def mr_create(
     report = taskclose.mr_create(
         source or "",
         branch=branch or "",
+        source_branch=source_branch or "",
         profile=contour,
         issue=issue or "",
         draft=bool(draft),
@@ -489,7 +500,7 @@ def mr_create(
         repo=repo_arg,
         repo_explicit=repo_explicit,
         project=str(project or ""),
-        target=target or "",
+        target=resolved_target,
         apply=bool(apply),
         force=bool(force),
         merge=bool(merge),
@@ -535,11 +546,16 @@ MR_CREATE = Spec(
             "--source",
             help=(
                 "ветка, из которой заводится MR (по умолчанию текущая ветка каталога --repo; "
-                "отцепленная голова – отказ; принимается и --branch)"
+                "отцепленная голова – отказ; принимается и --branch / --source-branch)"
             ),
         ),
         Option(
             "--branch",
+            alias_of="source",
+            help="синоним --source: ветка, из которой заводится MR",
+        ),
+        Option(
+            "--source-branch",
             alias_of="source",
             help="синоним --source: ветка, из которой заводится MR",
         ),
@@ -586,7 +602,15 @@ MR_CREATE = Spec(
                 "в профиле, иначе remote рабочего каталога"
             ),
         ),
-        Option("--target", help=TARGET_HELP),
+        Option(
+            "--target",
+            help=TARGET_HELP + " (принимается и --target-branch)",
+        ),
+        Option(
+            "--target-branch",
+            alias_of="target",
+            help="синоним --target: целевая ветка MR",
+        ),
         Option("--apply", type=bool, help="выполнять шаги, а не показывать план"),
         Option("--merge", type=bool, help="слить MR после зелёного пайплайна (нужен и --force)"),
         Option(

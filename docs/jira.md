@@ -13,7 +13,7 @@ devflowctl communicates with **Jira Server / Data Center REST API v2** (`/rest/a
 | Command | Purpose |
 |---|---|
 | `issue-get` | Read an issue card: status, assignee, links, subtasks, comments (`--comments`), attachments (and `--download-attachments`), remote Confluence/GitLab links, custom fields, edit screen (`--editmeta`) and description. |
-| `issue-search` | Search Jira issues by JQL query (`--jql`, `--limit`, `--start`, `--fields`). |
+| `issue-search` | Search Jira issues by JQL query (`--jql`, `--limit` / `--max-results`, `--start`, `--fields`). |
 | `issue-create` | Create an issue or subtask (`--parent`): resolve issue type by name, fill role-mapped fields (`--stage`, `--document`, `--estimate`) and arbitrary `--fields "Name=Value"` screen fields, normalize Markdown description and assign the issue. |
 | `issue-update` | Update summary, description, assignee (`--assignee` or `--unassign`) or screen fields, or walk the configured status transition route (`--status`, `--transition`, `--resolution`). |
 | `issue-transitions` | List currently available transitions from the server together with required transition-screen fields and allowed values. |
@@ -62,7 +62,7 @@ Before sending `POST /rest/api/2/issue`, devflowctl normalizes and validates the
 
 Jira Server 8 uses `atlassian-wiki-renderer`, where raw Markdown backticks, bare `{id}` placeholders, `--flag` inside `{{...}}` or unsupported `{code:lang}` names corrupt formatting or produce `<span class="error">` blocks.
 
-Before writing descriptions or comments, devflowctl automatically normalizes Markdown and mixed Markdown/Jira text into safe Jira Wiki Markup (escaping `{...}`, `--`, `[0]` inside `{{...}}` and mapping code-fence languages) and inspects `renderedFields` / `renderedBody` returned by Jira to flag any renderer error block. Pass `--raw` only when you need to send unnormalized text verbatim.
+Before writing descriptions or comments, devflowctl automatically normalizes Markdown and mixed Markdown/Jira text into safe Jira Wiki Markup (escaping `{...}`, bare non-link `[...]` fragments outside code, `--` and `[0]` inside `{{...}}`, and mapping code-fence languages) and inspects `renderedFields` / `renderedBody` returned by Jira to flag any renderer error block. Pass `--raw` only when you need to send unnormalized text verbatim.
 
 ## Multi-step workflow transitions
 

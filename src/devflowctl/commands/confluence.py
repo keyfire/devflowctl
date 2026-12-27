@@ -200,6 +200,7 @@ def confluence_get(
     *,
     page="",
     page_id="",
+    id="",  # noqa: A002 - option name --id is user-visible
     profile="",
     out="",
     save="",
@@ -217,7 +218,7 @@ def confluence_get(
     insecure=False,
 ):
     """Handler for the page export command."""
-    resolved = taskclose._resolve_page_id(page, page_id, label="страницы Confluence")
+    resolved = taskclose._resolve_page_id(page, page_id, id_alias=id, label="страницы Confluence")
     resolved_out = taskclose._resolve_str_aliases(
         (("out", out), ("save", save), ("output", output)), label="пути сохранения"
     )
@@ -250,12 +251,17 @@ CONFLUENCE_GET = Spec(
     arguments=[
         Option(
             "page",
-            help="идентификатор страницы, например 200156 (принимается и ключом --page или --page-id)",
+            help="идентификатор страницы, например 200156 (принимается и ключом --page, --page-id или --id)",
             required=True,
             cli_alias="--page",
         ),
         Option(
             "--page-id",
+            help="синоним page: идентификатор страницы, например 200156",
+            alias_of="page",
+        ),
+        Option(
+            "--id",
             help="синоним page: идентификатор страницы, например 200156",
             alias_of="page",
         ),
@@ -319,6 +325,7 @@ def confluence_versions(
     *,
     page="",
     page_id="",
+    id="",  # noqa: A002 - option name --id is user-visible
     version=None,
     out="",
     limit=100,
@@ -331,7 +338,7 @@ def confluence_versions(
     insecure=False,
 ):
     """Handler for reading page version history."""
-    resolved = taskclose._resolve_page_id(page, page_id, label="страницы Confluence")
+    resolved = taskclose._resolve_page_id(page, page_id, id_alias=id, label="страницы Confluence")
     contour = _profile(profile)
     what = (
         f"версия {version} страницы {resolved}"
@@ -361,12 +368,17 @@ CONFLUENCE_VERSIONS = Spec(
     arguments=[
         Option(
             "page",
-            help="идентификатор страницы, например 200156 (принимается и ключом --page или --page-id)",
+            help="идентификатор страницы, например 200156 (принимается и ключом --page, --page-id или --id)",
             required=True,
             cli_alias="--page",
         ),
         Option(
             "--page-id",
+            help="синоним page: идентификатор страницы, например 200156",
+            alias_of="page",
+        ),
+        Option(
+            "--id",
             help="синоним page: идентификатор страницы, например 200156",
             alias_of="page",
         ),
@@ -481,6 +493,7 @@ def confluence_children(
     *,
     page="",
     page_id="",
+    id="",  # noqa: A002 - option name --id is user-visible
     profile="",
     limit=200,
     base="",
@@ -491,7 +504,7 @@ def confluence_children(
     insecure=False,
 ):
     """Handler for listing child pages."""
-    resolved = taskclose._resolve_page_id(page, page_id, label="родительской страницы")
+    resolved = taskclose._resolve_page_id(page, page_id, id_alias=id, label="родительской страницы")
     contour = _profile(profile)
     runtime.say(f"Confluence дети {resolved} (контур {contour.name})")
     return taskclose.page_children(
@@ -514,12 +527,17 @@ CONFLUENCE_CHILDREN = Spec(
     arguments=[
         Option(
             "page",
-            help="идентификатор родительской страницы (принимается и ключом --page или --page-id)",
+            help="идентификатор родительской страницы (принимается и ключом --page, --page-id или --id)",
             required=True,
             cli_alias="--page",
         ),
         Option(
             "--page-id",
+            help="синоним page: идентификатор родительской страницы",
+            alias_of="page",
+        ),
+        Option(
+            "--id",
             help="синоним page: идентификатор родительской страницы",
             alias_of="page",
         ),
@@ -571,6 +589,7 @@ def confluence_publish(
     space="",
     page="",
     page_id="",
+    id="",  # noqa: A002 - option name --id is user-visible
     apply=False,
     force=False,
     base_version="",
@@ -586,7 +605,7 @@ def confluence_publish(
 ):
     """Handler for the page publish command."""
     resolved_page = taskclose._resolve_page_id(
-        page, page_id, required=False, label="страницы Confluence"
+        page, page_id, id_alias=id, required=False, label="страницы Confluence"
     )
     resolved_file = taskclose._resolve_str_alias(
         file, body_file, primary_name="file", alias_name="body_file", label="пути к файлу"
@@ -698,10 +717,15 @@ CONFLUENCE_PUBLISH = Spec(
         ),
         Option(
             "--page",
-            help="идентификатор существующей страницы – тогда она обновляется (принимается и --page-id)",
+            help="идентификатор существующей страницы – тогда она обновляется (принимается и --page-id / --id)",
         ),
         Option(
             "--page-id",
+            help="синоним --page: идентификатор существующей страницы",
+            alias_of="page",
+        ),
+        Option(
+            "--id",
             help="синоним --page: идентификатор существующей страницы",
             alias_of="page",
         ),
@@ -752,6 +776,7 @@ def confluence_attach(
     *,
     page="",
     page_id="",
+    id="",  # noqa: A002 - option name --id is user-visible
     file=(),  # noqa: A002 - argument name is user-visible
     pattern=(),
     delete=(),
@@ -773,7 +798,7 @@ def confluence_attach(
     --file, --pattern, --delete, and --download are repeatable: both the CLI and elemctl core
     with repeatable flags pass a list, while core without them passes a string; listed normalizes both to a list.
     """
-    resolved = taskclose._resolve_page_id(page, page_id, label="страницы Confluence")
+    resolved = taskclose._resolve_page_id(page, page_id, id_alias=id, label="страницы Confluence")
     contour = _profile(profile)
     chosen, masks, removed, downloaded = listed(file), listed(pattern), listed(delete), listed(download)
     if downloaded or download_all:
@@ -819,12 +844,17 @@ CONFLUENCE_ATTACH = Spec(
     arguments=[
         Option(
             "page",
-            help="идентификатор страницы, например 200156 (принимается и ключом --page или --page-id)",
+            help="идентификатор страницы, например 200156 (принимается и ключом --page, --page-id или --id)",
             required=True,
             cli_alias="--page",
         ),
         Option(
             "--page-id",
+            help="синоним page: идентификатор страницы, например 200156",
+            alias_of="page",
+        ),
+        Option(
+            "--id",
             help="синоним page: идентификатор страницы, например 200156",
             alias_of="page",
         ),
@@ -904,6 +934,7 @@ def confluence_tasks(
     *,
     page="",
     page_id="",
+    id="",  # noqa: A002 - option name --id is user-visible
     tick=(),
     untick=(),
     tick_text=(),
@@ -925,7 +956,7 @@ def confluence_tasks(
     Selection options repeat just like --file in confluence-attach; task IDs may also be
     comma-separated, which is how elemctl cores without repeatable options pass them.
     """
-    resolved = taskclose._resolve_page_id(page, page_id, label="страницы Confluence")
+    resolved = taskclose._resolve_page_id(page, page_id, id_alias=id, label="страницы Confluence")
     contour = _profile(profile)
     chosen = [listed(value) for value in (tick, untick, tick_text, untick_text)]
     what = ("запись" if apply else "сухой прогон") if any(chosen) else "перечень"
@@ -959,12 +990,17 @@ CONFLUENCE_TASKS = Spec(
     arguments=[
         Option(
             "page",
-            help="идентификатор страницы, например 200156 (принимается и ключом --page или --page-id)",
+            help="идентификатор страницы, например 200156 (принимается и ключом --page, --page-id или --id)",
             required=True,
             cli_alias="--page",
         ),
         Option(
             "--page-id",
+            help="синоним page: идентификатор страницы, например 200156",
+            alias_of="page",
+        ),
+        Option(
+            "--id",
             help="синоним page: идентификатор страницы, например 200156",
             alias_of="page",
         ),
@@ -1037,6 +1073,7 @@ def confluence_comments(
     *,
     page="",
     page_id="",
+    id="",  # noqa: A002 - option name --id is user-visible
     status="open",
     location="inline",
     out="",
@@ -1049,7 +1086,7 @@ def confluence_comments(
     insecure=False,
 ):
     """Handler for reading Confluence page comments."""
-    resolved = taskclose._resolve_page_id(page, page_id, label="страницы Confluence")
+    resolved = taskclose._resolve_page_id(page, page_id, id_alias=id, label="страницы Confluence")
     contour = _profile(profile)
     runtime.say(
         f"Confluence комментарии {resolved} ({status}/{location}, контур {contour.name})"
@@ -1078,12 +1115,17 @@ CONFLUENCE_COMMENTS = Spec(
     arguments=[
         Option(
             "page",
-            help="идентификатор страницы Confluence, например 200516 (принимается и ключом --page или --page-id)",
+            help="идентификатор страницы Confluence, например 200516 (принимается и ключом --page, --page-id или --id)",
             required=True,
             cli_alias="--page",
         ),
         Option(
             "--page-id",
+            help="синоним page: идентификатор страницы Confluence, например 200516",
+            alias_of="page",
+        ),
+        Option(
+            "--id",
             help="синоним page: идентификатор страницы Confluence, например 200516",
             alias_of="page",
         ),

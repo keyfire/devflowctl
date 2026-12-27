@@ -319,14 +319,144 @@ def test_wait_pipeline_respects_mcp_safe_budget(tmp_path):
         sleep=clock.sleep,
         clock=clock,
     )
-    assert report["ok"] is False
+    assert report["ok"] is True
+    assert report["pending"] is True
+    assert report["mcp-wait-capped"] is True
+    assert report["mcp-wait-budget"] == 120
+    assert report["stopped-at"] == "wait"
     step = report["steps"][0]
     assert step["status"] == "timeout"
     assert step["mcp-wait-capped"] is True
     assert step["mcp-wait-budget"] == 120
     assert sum(clock.slept) == 120
     compact = brief.procedure_answer(report, "wait")
+    assert compact["ok"] is True
+    assert compact["pending"] is True
+    assert compact["mcp-wait-capped"] is True
+    assert compact["mcp-wait-budget"] == 120
+    assert compact["stopped-at"] == "wait"
     assert compact["steps"][0]["mcp-wait-capped"] is True
+    assert compact["steps"][0]["mcp-wait-budget"] == 120
+    assert "итог: ok, ожидание продолжается на шаге wait (лимит MCP 120 с)" in brief.text(report, "wait")
+
+    # Capped wait with an already-failed job must stay ok=False and omit pending.
+    clock_fail = _Clock()
+    fail_transport = (
+        RouteTransport()
+        .add("GET", "/projects/acme%2Fweb/pipelines/165902/jobs", 200, [JOB_RUNNING, JOB_FAILED])
+        .add("GET", "/projects/acme%2Fweb/pipelines/165902", 200, pl_running)
+    )
+    fail_report = taskclose.wait(
+        pipeline=165902,
+        profile=CONTOUR,
+        project=PROJECT,
+        repo=str(tmp_path),
+        poll=30,
+        pipeline_timeout=2700,
+        mcp_budget=120,
+        gitlab_client=_client(fail_transport),
+        sleep=clock_fail.sleep,
+        clock=clock_fail,
+    )
+    assert fail_report["ok"] is False
+    assert "pending" not in fail_report
+    assert "mcp-wait-capped" not in fail_report
+    assert fail_report["stopped-at"] == "wait"
+    fail_compact = brief.procedure_answer(fail_report, "wait")
+    assert fail_compact["ok"] is False
+    assert "pending" not in fail_compact
+
+    # Regular timeout without mcp_budget still fails with ok=False and no pending flag.
+    clock_regular = _Clock()
+    regular = taskclose.wait(
+        pipeline=165902,
+        profile=CONTOUR,
+        project=PROJECT,
+        repo=str(tmp_path),
+        poll=30,
+        pipeline_timeout=60,
+        gitlab_client=_client(transport),
+        sleep=clock_regular.sleep,
+        clock=clock_regular,
+    )
+    assert regular["ok"] is False
+    assert "pending" not in regular
+    assert "mcp-wait-capped" not in regular
+    assert regular["stopped-at"] == "wait"
+
+
+def test_wait_merged_and_mr_pipelines_respect_mcp_safe_budget(tmp_path):
+    """wait --until merged and --until mr-pipelines also return ok=True + pending=True on the
+    120s MCP cap instead of ok=False.
+    """
+    open_mr = {
+        "iid": 48,
+        "title": "Fix",
+        "state": "opened",
+        "source_branch": "feat/wait-cap",
+        "target_branch": "master",
+        "web_url": "https://git.example.com/acme/web/-/merge_requests/48",
+    }
+    clock_merged = _Clock()
+    t_merged = (
+        RouteTransport()
+        .add("GET", "/merge_requests/48", 200, open_mr)
+        .add("GET", "/merge_requests?source_branch=feat%2Fwait-cap", 200, [open_mr])
+    )
+    rep_merged = taskclose.wait(
+        until="merged",
+        branch="feat/wait-cap",
+        target="master",
+        profile=CONTOUR,
+        project=PROJECT,
+        repo=str(tmp_path),
+        poll=40,
+        pipeline_timeout=2700,
+        mcp_budget=120,
+        gitlab_client=_client(t_merged),
+        sleep=clock_merged.sleep,
+        clock=clock_merged,
+    )
+    assert rep_merged["ok"] is True
+    assert rep_merged["pending"] is True
+    assert rep_merged["mcp-wait-capped"] is True
+    assert rep_merged["mcp-wait-budget"] == 120
+    assert rep_merged["stopped-at"] == "wait"
+    assert sum(clock_merged.slept) == 120
+
+    clock_mrp = _Clock()
+    running_mrp = {
+        "id": 9001,
+        "status": "running",
+        "source": "merge_request_event",
+        "ref": "refs/merge-requests/48/head",
+        "sha": "aaa",
+        "web_url": "https://git.example.com/acme/web/-/pipelines/9001",
+    }
+    t_mrp = (
+        RouteTransport()
+        .add("GET", "/projects/acme%2Fweb/pipelines/9001/jobs", 200, [JOB_RUNNING])
+        .add("GET", "/projects/acme%2Fweb/pipelines?source=merge_request_event", 200, [running_mrp])
+    )
+    rep_mrp = taskclose.wait(
+        until="mr-pipelines",
+        target="master",
+        profile=CONTOUR,
+        project=PROJECT,
+        repo=str(tmp_path),
+        poll=40,
+        pipeline_timeout=2700,
+        mcp_budget=120,
+        gitlab_client=_client(t_mrp),
+        sleep=clock_mrp.sleep,
+        clock=clock_mrp,
+    )
+    assert rep_mrp["ok"] is True
+    assert rep_mrp["pending"] is True
+    assert rep_mrp["mcp-wait-capped"] is True
+    assert rep_mrp["mcp-wait-budget"] == 120
+    assert rep_mrp["stopped-at"] == "wait"
+    assert sum(clock_mrp.slept) == 120
 
 
 # -- ci-packages (files / download / delete-file) --------------

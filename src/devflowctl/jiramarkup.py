@@ -69,7 +69,15 @@ _MD_ORDERED_RE = re.compile(r"^(?P<indent>[ \t]*)(?P<num>\d+)\.[ \t]+(?P<body>.+
 _MD_QUOTE_RE = re.compile(r"^[ \t]*>[ \t]?(?P<body>.*)$")
 _MD_HR_RE = re.compile(r"^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$")
 _JIRA_IMAGE_RE = re.compile(r"!([^!\s|]+(?:\|[^!\n]*)?)!")
-_JIRA_LINK_RE = re.compile(r"\[([^\[\]\n]*\|[^\[\]\n]+|\^[^\[\]\n]+|[#~][^\[\]\n]+)\]")
+_JIRA_LINK_RE = re.compile(
+    r"\[("
+    r"[^\[\]\n]*\|[^\[\]\n]+"
+    r"|(?:https?://|mailto:)[^\[\]\s\n]+"
+    r"|\^[^\[\]\n]+"
+    r"|[#~!][^\[\]\n]+"
+    r")\]",
+    re.IGNORECASE,
+)
 
 _EMOTICONS = (
     "(i)", "(x)", "(/)", "(!)", "(?)", "(*r)", "(*g)", "(*b)", "(*y)", "(*)",
@@ -283,6 +291,49 @@ def _find_md_link(line: str, start: int) -> tuple[str, str, int] | None:
     return label, url, u + 1
 
 
+def _is_escaped(line: str, pos: int) -> bool:
+    """Return True when `line[pos]` is preceded by an odd number of backslashes."""
+    backslashes = 0
+    idx = pos - 1
+    while idx >= 0 and line[idx] == "\\":
+        backslashes += 1
+        idx -= 1
+    return (backslashes % 2) == 1
+
+
+def _find_bracket_end(line: str, start: int) -> int:
+    """Find the matching unescaped `]` for `[` at `start`, skipping code spans."""
+    n = len(line)
+    pos = start + 1
+    depth = 1
+    while pos < n and depth > 0:
+        ch = line[pos]
+        if ch == "\\" and pos + 1 < n:
+            pos += 2
+            continue
+        if ch == "`":
+            end_bt = pos
+            while end_bt < n and line[end_bt] == "`":
+                end_bt += 1
+            close_bt = _find_backtick_end(line, pos, end_bt - pos)
+            if close_bt != -1:
+                pos = close_bt + (end_bt - pos)
+                continue
+        if line[pos : pos + 2] == "{{":
+            close_tt = _find_jira_tt_end(line, pos)
+            if close_tt != -1:
+                pos = close_tt + 2
+                continue
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return pos
+        pos += 1
+    return -1
+
+
 def _find_bold_end(line: str, start: int) -> int:
     """Find the closing `**` for `**text**` without crossing into code spans or links."""
     n = len(line)
@@ -416,8 +467,8 @@ def _normalize_inline(line: str, stats: set[str]) -> str:
                 pos = jira_img.end()
                 continue
 
-        # 5. Markdown link `[text](url)` or existing Jira link `[text|url]`.
-        if line[pos] == "[":
+        # 5. Markdown link `[text](url)`, valid Jira wiki link `[...]`, or bare `[...]`.
+        if line[pos] == "[" and not _is_escaped(line, pos):
             md_link = _find_md_link(line, pos)
             if md_link is not None:
                 label, url, end_idx = md_link
@@ -431,10 +482,17 @@ def _normalize_inline(line: str, stats: set[str]) -> str:
                 out.append(jira_link.group(0))
                 pos = jira_link.end()
                 continue
+            close_bracket = _find_bracket_end(line, pos)
+            if close_bracket != -1:
+                inside = line[pos + 1 : close_bracket]
+                stats.add("bare-bracket-escape")
+                out.append(f"\\[{_normalize_inline(inside, stats)}\\]")
+                pos = close_bracket + 1
+                continue
 
         # 6. Markdown bold `**text**` -> `*text*`.
         if line[pos : pos + 2] == "**" and (pos + 2 >= n or line[pos + 2] != "*"):
-            if pos == 0 or line[pos - 1] != "\\":
+            if not _is_escaped(line, pos):
                 end_bold = _find_bold_end(line, pos)
                 if end_bold != -1:
                     inner = line[pos + 2 : end_bold]
@@ -445,7 +503,7 @@ def _normalize_inline(line: str, stats: set[str]) -> str:
                     continue
 
         # 7. Bare `{...}` in plain text that is not a known Jira macro.
-        if line[pos] == "{" and (pos == 0 or line[pos - 1] != "\\"):
+        if line[pos] == "{" and not _is_escaped(line, pos):
             close_brace = line.find("}", pos + 1)
             if close_brace != -1 and "{" not in line[pos + 1 : close_brace]:
                 inside = line[pos + 1 : close_brace]

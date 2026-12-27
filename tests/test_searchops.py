@@ -384,8 +384,20 @@ def test_issue_search_validates_jql_before_network():
         searchops.issue_search("   ")
     with pytest.raises(ConfigError, match="--limit"):
         searchops.issue_search("project = WEB", limit=0)
+    with pytest.raises(ConfigError, match="--max-results"):
+        searchops.issue_search("project = WEB", max_results=0)
+    with pytest.raises(ConfigError, match="max_results=5"):
+        searchops.issue_search("project = WEB", limit=20, max_results=5)
     with pytest.raises(ConfigError, match="--start"):
         searchops.issue_search("project = WEB", start=-1)
+
+    transport = RouteTransport().add(
+        "GET", "/rest/api/2/search", 200, {"startAt": 0, "maxResults": 5, "total": 0, "issues": []}
+    )
+    report = searchops.issue_search("project = WEB", max_results=5, client=jira_api(transport))
+    assert report["ok"] is True
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(transport.calls[0]["url"]).query)
+    assert query["maxResults"] == ["5"]
 
 
 def test_issue_update_unassign_dry_run_apply_and_validation():

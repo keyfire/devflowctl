@@ -588,15 +588,29 @@ def _resolve_int_alias(primary, alias, primary_name: str, alias_name: str, label
     return first if first is not None else (second if second is not None else 0)
 
 
+def _resolve_str_aliases(pairs, *, label: str) -> str:
+    """Resolve a string parameter and one or more aliases before any network call."""
+    given: list[tuple[str, str]] = []
+    for name, value in pairs:
+        text = "" if value is None else str(value).strip()
+        if text:
+            given.append((name, text))
+    if not given:
+        return ""
+    unique = dict.fromkeys(text for _, text in given)
+    if len(unique) == 1:
+        return next(iter(unique))
+    if len(given) == 2:
+        raise ConfigError(
+            f"указаны два разных {label}: {given[0][0]}={given[0][1]} и {given[1][0]}={given[1][1]}; оставьте один"
+        )
+    details = ", ".join(f"{name}={text}" for name, text in given)
+    raise ConfigError(f"указаны разные {label}: {details}; оставьте один")
+
+
 def _resolve_str_alias(primary, alias, primary_name: str, alias_name: str, label: str) -> str:
     """Resolve a string parameter and its alias before any network call."""
-    first = "" if primary is None else str(primary).strip()
-    second = "" if alias is None else str(alias).strip()
-    if first and second and first != second:
-        raise ConfigError(
-            f"указаны два разных {label}: {primary_name}={first} и {alias_name}={second}; оставьте один"
-        )
-    return first or second
+    return _resolve_str_aliases(((primary_name, primary), (alias_name, alias)), label=label)
 
 
 def _resolve_pattern_alias(grep, match) -> list[str]:
@@ -641,13 +655,19 @@ def _parse_positive_limit(value, param_name: str) -> int | None:
     return num
 
 
-def _resolve_limit_alias(limit, per_page, *, default: int = DEFAULT_PIPELINES_LIMIT) -> int:
-    """Resolve `limit` and its alias `per_page` before any network call."""
+def _resolve_limit_alias(
+    limit,
+    per_page,
+    *,
+    alias_name: str = "per_page",
+    default: int = DEFAULT_PIPELINES_LIMIT,
+) -> int:
+    """Resolve `limit` and its alias (`per_page`, `max_results`, ...) before any network call."""
     first = _parse_positive_limit(limit, "limit")
-    second = _parse_positive_limit(per_page, "per_page")
+    second = _parse_positive_limit(per_page, alias_name)
     if first is not None and second is not None and first != second:
         raise ConfigError(
-            f"указаны два разных предела выдачи: limit={first} и per_page={second}; оставьте один"
+            f"указаны два разных предела выдачи: limit={first} и {alias_name}={second}; оставьте один"
         )
     resolved = first if first is not None else second
     return default if resolved is None else resolved
@@ -1451,6 +1471,7 @@ def repo_file(
     branch: str = "",
     path: str = "",
     file: str = "",  # noqa: A002 - option name --file is user-visible
+    file_path: str = "",
     out: str = "",
     output: str = "",
     max_chars=DEFAULT_MAX_CHARS,
@@ -1466,7 +1487,9 @@ def repo_file(
     """Fetch a file from a branch without cloning: byte-for-byte to --out or as text in the report.
     """
     ref = _resolve_str_alias(ref, branch, "ref", "branch", "ветки или ревизии")
-    path = _resolve_str_alias(path, file, "path", "file", "пути файла")
+    path = _resolve_str_aliases(
+        (("path", path), ("file", file), ("file_path", file_path)), label="пути файла"
+    )
     out = _resolve_str_alias(out, output, "out", "output", "пути сохранения")
     reader = _reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
@@ -1474,7 +1497,7 @@ def repo_file(
     )
     wanted = (path or "").strip().lstrip("/")
     if not wanted:
-        return reader.refuse("укажите --path / --file <путь к файлу в репозитории>")
+        return reader.refuse("укажите --path / --file / --file-path <путь к файлу в репозитории>")
     ref, ref_source = reader.resolve_ref(ref)
     reader.say(f"файл {wanted} в {ref} ({ref_source})")
     body, reply = gitlab.repository_file(reader.client, reader.project, wanted, ref)

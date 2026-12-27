@@ -58,7 +58,7 @@ CI_ARTIFACT_HELP = (
 )
 
 REPO_FILE_HELP = (
-    "файл ветки без клона (--path / --file): --out / --output пишет байты как есть (BOM и "
+    "файл ветки без клона (--path / --file / --file-path): --out / --output пишет байты как есть (BOM и "
     "переводы строк не трогаются); без --out текст UTF-8 попадает в отчёт полем text вместе со "
     "сведениями bom и eol – не длиннее --max-chars, иначе отказ. Ветка по умолчанию – "
     "текущая ветка каталога --repo, если он клон этого проекта, иначе целевая ветка "
@@ -409,6 +409,7 @@ def repo_file(
     *,
     path="",
     file="",  # noqa: A002 - option name --file is user-visible
+    file_path="",
     ref="",
     branch="",
     out="",
@@ -423,9 +424,11 @@ def repo_file(
     insecure=False,
 ):
     """Handler for the repo-file command."""
-    resolved_path = gitlabread._resolve_str_alias(path, file, "path", "file", "пути файла")
+    resolved_path = gitlabread._resolve_str_aliases(
+        (("path", path), ("file", file), ("file_path", file_path)), label="пути файла"
+    )
     if not resolved_path.lstrip("/"):
-        raise gitlabread.ConfigError("укажите --path / --file <путь к файлу в репозитории>")
+        raise gitlabread.ConfigError("укажите --path / --file / --file-path <путь к файлу в репозитории>")
     resolved_ref = gitlabread._resolve_str_alias(ref, branch, "ref", "branch", "ветки или ревизии")
     resolved_out = gitlabread._resolve_str_alias(out, output, "out", "output", "пути сохранения")
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
@@ -445,11 +448,16 @@ REPO_FILE = Spec(
     arguments=[
         Option(
             "--path",
-            help="путь файла в репозитории, например src/tasks/Раздел/Главная.py (принимается и --file)",
+            help="путь файла в репозитории, например src/tasks/Раздел/Главная.py (принимается и --file / --file-path)",
             required=True,
         ),
         Option(
             "--file",
+            alias_of="path",
+            help="синоним --path: путь файла в репозитории",
+        ),
+        Option(
+            "--file-path",
             alias_of="path",
             help="синоним --path: путь файла в репозитории",
         ),

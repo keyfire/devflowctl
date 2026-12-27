@@ -2182,7 +2182,8 @@ def test_ux28_cli_hints_for_wait_interval_confluence_id_and_version_comment(caps
         for argv, expected_substring in (
             (["wait", "--pipeline", "123", "--interval", "15"], 'возможно, имелся в виду ключ "--poll"'),
             (["wait", "--pipeline", "123", "--poll-interval", "15"], 'возможно, имелся в виду ключ "--poll"'),
-            (["confluence-get", "--id", "200156"], 'возможно, имелся в виду ключ "--page-id"'),
+            (["doc-pull", "--id", "200156", "--dir", "out"], 'возможно, имелся в виду ключ "--page-id"'),
+            (["confluence-get", "--content-id", "200156"], 'возможно, имелся в виду ключ "--page-id"'),
             (["confluence-publish", "page.xml", "--version-comment", "fix"], 'возможно, имелся в виду ключ "--version-message"'),
         ):
             with pytest.raises(SystemExit) as exc:
@@ -2202,7 +2203,8 @@ def test_ux28_cli_hints_for_wait_interval_confluence_id_and_version_comment(caps
         # EN hints
         for argv, expected_substring in (
             (["--lang", "en", "wait", "--pipeline", "123", "--interval", "15"], 'did you mean "--poll"?'),
-            (["--lang", "en", "confluence-get", "--id", "200156"], 'did you mean "--page-id"?'),
+            (["--lang", "en", "doc-pull", "--id", "200156", "--dir", "out"], 'did you mean "--page-id"?'),
+            (["--lang", "en", "confluence-get", "--content-id", "200156"], 'did you mean "--page-id"?'),
             (["--lang", "en", "confluence-publish", "page.xml", "--version-comment", "fix"], 'did you mean "--version-message"?'),
         ):
             with pytest.raises(SystemExit) as exc:
@@ -2313,3 +2315,55 @@ def test_ux31_cli_space_separated_and_bare_group_prefix_hints_ru_and_en(capsys):
             assert f'hint: did you mean "{only_cmd}"?' in err, (group, err)
     finally:
         i18n.set_lang(None)
+
+
+def test_ux34_cli_aliases_and_conflicts():
+    """CLI parses --file-path on repo-file, --id on confluence-* page commands, --max-results on
+    issue-search, and --source-branch/--target-branch on mr-create, rejecting conflicting pairs.
+    """
+    parser = cli.build_parser()
+
+    assert parser.parse_args(["repo-file", "--file-path", "src/app.py"]).path == "src/app.py"
+    assert parser.parse_args(["issue-search", "--jql", "project = WEB", "--max-results", "7"]).limit == 7
+    mr_args = parser.parse_args([
+        "mr-create", "--source-branch", "feat/alias", "--target-branch", "release", "--title", "Alias"
+    ])
+    assert mr_args.source == "feat/alias"
+    assert mr_args.target == "release"
+
+    for cmd in (
+        "confluence-get",
+        "confluence-versions",
+        "confluence-children",
+        "confluence-attach",
+        "confluence-tasks",
+        "confluence-comments",
+    ):
+        assert parser.parse_args([cmd, "--id", "200156"]).page == "200156"
+    assert parser.parse_args(["confluence-publish", "p.xml", "--id", "200156"]).page == "200156"
+
+    # Existing --id flags on confluence-template and confluence-comment-resolve keep their meaning.
+    assert parser.parse_args(["confluence-template", "--id", "10020"]).template == "10020"
+    cr = parser.parse_args(["confluence-comment-resolve", "200156", "--id", "55"])
+    assert cr.page == "200156" and cr.id == ["55"]
+
+    for bad in (
+        ["repo-file", "--path", "a.py", "--file-path", "b.py"],
+        ["repo-file", "--file", "a.py", "--file-path", "b.py"],
+        ["issue-search", "--jql", "project = WEB", "--limit", "5", "--max-results", "10"],
+        ["mr-create", "--source", "feat/a", "--source-branch", "feat/b"],
+        ["mr-create", "--branch", "feat/a", "--source-branch", "feat/b"],
+        ["mr-create", "--source", "feat/a", "--target", "main", "--target-branch", "dev"],
+        ["confluence-get", "1", "--id", "2"],
+        ["confluence-get", "--page-id", "1", "--id", "2"],
+        ["confluence-children", "--page", "1", "--id", "2"],
+        ["confluence-children", "--page-id", "1", "--id", "2"],
+        ["confluence-comments", "1", "--id", "2"],
+        ["confluence-versions", "--page-id", "1", "--id", "2"],
+        ["confluence-tasks", "--page", "1", "--id", "2"],
+        ["confluence-attach", "--page-id", "1", "--id", "2"],
+        ["confluence-publish", "p.xml", "--page", "1", "--id", "2"],
+        ["confluence-publish", "p.xml", "--page-id", "1", "--id", "2"],
+    ):
+        with pytest.raises(SystemExit):
+            parser.parse_args(bad)

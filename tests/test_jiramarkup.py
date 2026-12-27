@@ -426,3 +426,54 @@ def test_brief_answers_surface_markup_and_render_check_when_present():
     answer = brief.update_answer(report, "issue-update")
     assert answer["markup"] == report["markup"]
     assert answer["render-check"] == report["render-check"]
+
+
+def test_bare_square_brackets_escaped_and_valid_jira_links_preserved():
+    """Bare non-link [...] fragments outside code are escaped, while valid Jira links and
+    already-escaped brackets stay intact.
+    """
+    preserved = (
+        "Ссылка [DOC-42|https://issues.example.com/browse/DOC-42], "
+        "HTTP [http://example.test/a], HTTPS [https://example.test/b?x=1], "
+        "почта [mailto:ops@example.test], автор [~alice], якорь [#sec-1], "
+        "вложение [^report.pdf], миниатюра [!shot.png!], "
+        "уже экранировано \\[7 -> 0] и \\[WIP\\]."
+    )
+    rep_preserved = jiramarkup.normalize_report(preserved)
+    assert rep_preserved["text"] == preserved
+    assert rep_preserved["changed"] is False
+    assert "bare-bracket-escape" not in rep_preserved["changes"]
+
+    bare = (
+        "Счетчик [7 -> 0], диапазон [0..15], метка [WIP], массив a[0][1], "
+        "жирный **[WIP]**, с кодом [префикс `a[0]`], перенос \\\\[WIP].\n"
+        "- [7 -> 0] пункт списка\n"
+        "{code}\n[7 -> 0] и [0..15]\n{code}\n"
+        "{noformat}\n[WIP]\n{noformat}\n"
+        "Код {{[0..15]}} и `[7 -> 0]`.\n"
+    )
+    rep = jiramarkup.normalize_report(bare)
+    out = rep["text"]
+    assert rep["changed"] is True
+    assert "bare-bracket-escape" in rep["changes"]
+    assert r"Счетчик \[7 -> 0\], диапазон \[0..15\], метка \[WIP\], массив a\[0\]\[1\]" in out
+    assert r"жирный *\[WIP\]*" in out
+    assert r"с кодом \[префикс {{a&#91;0&#93;}}\]" in out
+    assert r"перенос \\\[WIP\]" in out
+    assert r"* \[7 -> 0\] пункт списка" in out
+    assert "{code}\n[7 -> 0] и [0..15]\n{code}" in out
+    assert "{noformat}\n[WIP]\n{noformat}" in out
+    assert "Код {{&#91;0..15&#93;}} и {{&#91;7 &#45;> 0&#93;}}." in out
+    # Normalization is idempotent on already-escaped brackets.
+    rep_again = jiramarkup.normalize_report(out)
+    assert rep_again["text"] == out
+    assert rep_again["changed"] is False
+    assert "bare-bracket-escape" not in rep_again["changes"]
+
+    # Code-only input with bare brackets never triggers bare-bracket-escape.
+    code_only = "{code}\n[7 -> 0]\n{code}\n{noformat}\n[0..15]\n{noformat}\n{{[WIP]}}\n"
+    rep_code = jiramarkup.normalize_report(code_only)
+    assert "bare-bracket-escape" not in rep_code["changes"]
+    assert "{code}\n[7 -> 0]\n{code}" in rep_code["text"]
+    assert "{noformat}\n[0..15]\n{noformat}" in rep_code["text"]
+    assert "{{&#91;WIP&#93;}}" in rep_code["text"]

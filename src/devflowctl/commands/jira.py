@@ -690,7 +690,8 @@ def issue_search(
     /,
     *,
     jql="",
-    limit=searchops.DEFAULT_ISSUE_SEARCH_LIMIT,
+    limit=None,
+    max_results=None,
     start=0,
     fields="",
     profile="",
@@ -701,11 +702,14 @@ def issue_search(
     insecure=False,
 ):
     """Handler for the JQL issue search command."""
+    resolved_limit = searchops._resolve_issue_limit(
+        limit, max_results, default=searchops.DEFAULT_ISSUE_SEARCH_LIMIT
+    )
     contour = _profile(profile)
     runtime.say(f"Jira search (контур {contour.name})")
     return searchops.issue_search(
         jql or "",
-        limit=searchops.DEFAULT_ISSUE_SEARCH_LIMIT if limit is None else int(limit),
+        limit=resolved_limit,
         start=0 if start is None else int(start),
         fields=fields or "",
         profile=contour,
@@ -732,8 +736,20 @@ ISSUE_SEARCH = Spec(
         Option(
             "--limit",
             type=int,
-            default=searchops.DEFAULT_ISSUE_SEARCH_LIMIT,
-            help=f"сколько задач вернуть (maxResults, по умолчанию {searchops.DEFAULT_ISSUE_SEARCH_LIMIT})",
+            default=None,
+            help=(
+                f"сколько задач вернуть (maxResults, по умолчанию {searchops.DEFAULT_ISSUE_SEARCH_LIMIT}; "
+                "принимается и --max-results)"
+            ),
+        ),
+        Option(
+            "--max-results",
+            type=int,
+            alias_of="limit",
+            help=(
+                f"синоним --limit: сколько задач вернуть "
+                f"(maxResults, по умолчанию {searchops.DEFAULT_ISSUE_SEARCH_LIMIT})"
+            ),
         ),
         Option(
             "--start",

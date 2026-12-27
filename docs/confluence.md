@@ -16,7 +16,7 @@ devflowctl works with **Confluence Server / Data Center REST API v1** (`/rest/ap
 | `confluence-search` | Search pages by CQL (`--cql`) or `--title`, `--text` and `--space` filters. |
 | `confluence-versions` | List page version history or export Storage XHTML of a historical `--version`. |
 | `confluence-template` | List templates of a Confluence space or export a template's Storage XHTML. |
-| `confluence-children` | List direct child pages under a parent page ID. |
+| `confluence-children` | List direct child pages under a parent page (`--page` / `--page-id` / `--id`, also accepted by `confluence-get`, `confluence-versions`, `confluence-publish`, `confluence-attach`, `confluence-tasks`, and `confluence-comments`). |
 | `confluence-publish` | Create or update a page from Storage XHTML or Markdown (`--from-md`), or patch a single `--section` in place with `--base-version` optimistic locking and ownership verification. |
 | `confluence-attach` | List, upload (`--file`), download (`--download`, `--download-all`) or delete (`--delete`) file attachments on a page. |
 | `confluence-tasks` | List and toggle (`--complete`, `--incomplete`) native Confluence checklist tasks by `ac:task-id`. |

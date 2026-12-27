@@ -16,7 +16,7 @@ devflowctl работает с **Confluence Server / Data Center REST API v1** (
 | `confluence-search` | Найти страницы по запросу CQL (`--cql`) или фильтрам `--title`, `--text`, `--space`. |
 | `confluence-versions` | Показать историю версий страницы или выгрузить разметку прошлой версии `--version`. |
 | `confluence-template` | Показать шаблоны пространства Confluence или выгрузить разметку выбранного шаблона. |
-| `confluence-children` | Показать прямые дочерние страницы выбранного родителя. |
+| `confluence-children` | Показать прямые дочерние страницы выбранного родителя (`--page` / `--page-id` / `--id` принимают также `confluence-get`, `confluence-versions`, `confluence-publish`, `confluence-attach`, `confluence-tasks` и `confluence-comments`). |
 | `confluence-publish` | Создать или обновить страницу из Storage XHTML или Markdown (`--from-md`), либо точечно заменить один раздел `--section` с проверкой `--base-version` и автора страницы. |
 | `confluence-attach` | Показать, загрузить (`--file`), скачать (`--download`, `--download-all`) или удалить (`--delete`) файловые вложения страницы. |
 | `confluence-tasks` | Показать и переключить (`--complete`, `--incomplete`) встроенные флажки задач Confluence по `ac:task-id`. |

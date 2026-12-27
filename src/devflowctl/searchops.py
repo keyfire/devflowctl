@@ -30,13 +30,47 @@ def _need_profile(profile):
     return profile
 
 
-def _positive_limit(value, default: int, *, maximum: int = 0) -> int:
-    number = default if value is None else int(value)
+def _positive_limit(value, default: int, *, maximum: int = 0, flag: str = "--limit") -> int:
+    if isinstance(value, bool):
+        raise ConfigError(f"предел {flag} должен быть положительным целым числом, получено {value!r}")
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            number = default
+        else:
+            try:
+                number = int(raw)
+            except ValueError as error:
+                raise ConfigError(
+                    f"предел {flag} должен быть положительным целым числом, получено {value!r}"
+                ) from error
+    else:
+        number = default if value is None else int(value)
     if number <= 0:
-        raise ConfigError(f"предел --limit должен быть положительным целым числом, получено {number}")
+        raise ConfigError(f"предел {flag} должен быть положительным целым числом, получено {number}")
     if maximum and number > maximum:
         return maximum
     return number
+
+
+def _resolve_issue_limit(limit, max_results, *, default: int = DEFAULT_ISSUE_SEARCH_LIMIT) -> int:
+    """Resolve `limit` and its alias `max_results` before any network call."""
+    first = (
+        None
+        if limit is None or (isinstance(limit, str) and not limit.strip())
+        else _positive_limit(limit, default, flag="--limit")
+    )
+    second = (
+        None
+        if max_results is None or (isinstance(max_results, str) and not max_results.strip())
+        else _positive_limit(max_results, default, flag="--max-results")
+    )
+    if first is not None and second is not None and first != second:
+        raise ConfigError(
+            f"указаны два разных предела выдачи: limit={first} и max_results={second}; оставьте один"
+        )
+    resolved = first if first is not None else second
+    return default if resolved is None else resolved
 
 
 def _non_negative_start(value) -> int:
@@ -141,7 +175,8 @@ def mr_list(
 def issue_search(
     jql: str,
     *,
-    limit: int = DEFAULT_ISSUE_SEARCH_LIMIT,
+    limit=None,
+    max_results=None,
     start: int = 0,
     fields: str = "",
     profile=None,
@@ -153,10 +188,10 @@ def issue_search(
     client=None,
 ) -> dict:
     """Search Jira issues by JQL (read-only)."""
+    limit_val = _resolve_issue_limit(limit, max_results, default=DEFAULT_ISSUE_SEARCH_LIMIT)
     query = (jql or "").strip()
     if not query:
         raise ConfigError("не указан запрос JQL (--jql)")
-    limit_val = _positive_limit(limit, DEFAULT_ISSUE_SEARCH_LIMIT)
     start_val = _non_negative_start(start)
     fields_val = (fields or "").strip() or jira.SEARCH_FIELDS
     if client is None:
