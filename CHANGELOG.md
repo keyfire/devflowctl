@@ -7,6 +7,32 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-27 – 0.12.0
+
+### Added
+
+- **Parameter aliases for common GitLab, Confluence, and Jira commands.** `repo-file` now accepts
+  `--file-path` (`file_path` in MCP) alongside `--path` and `--file`, `issue-search` accepts
+  `--max-results` (`max_results`) for `--limit`, and `mr-create` accepts `--source-branch` and
+  `--target-branch` for `--source` and `--target`. Confluence page commands without an existing
+  `--id` flag (`confluence-get`, `confluence-children`, `confluence-comments`,
+  `confluence-versions`, `confluence-tasks`, `confluence-attach`, and `confluence-publish`) also
+  accept `--id` (`id`) for `--page`. Conflicting values fail before any network request.
+
+- **Pending status when `wait` hits the 120-second MCP cap.** When a synchronous MCP `wait` call
+  stops because of the 120-second safety cap with no failed jobs, the response now keeps
+  `ok: true` and sets `pending: true`, `mcp-wait-capped: true`, and `mcp-wait-budget` at the top
+  level, matching `mr-create` and `task-close`. Regular timeouts and pipelines with failed jobs
+  continue to return `ok: false`.
+
+### Fixed
+
+- **Escaping bare square brackets in Jira Wiki Markup.** Plain-text bracket fragments such as
+  `[7 -> 0]`, `[0..15]`, and `[WIP]` outside code blocks are now escaped so Jira Server does not
+  render them as broken wiki links. Valid Jira links (`[label|url]`, `[http://...]`,
+  `[https://...]`, `[mailto:...]`, `[~user]`, `[#anchor]`, `[^attachment]`, `[!...]`) and
+  already-escaped brackets remain untouched.
+
 ## 2026-12-26 – 0.11.1
 
 ### Added

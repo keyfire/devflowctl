@@ -7,6 +7,33 @@
 [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), проект следует
 [семантическому версионированию](https://semver.org/lang/ru/).
 
+## 27.12.2026 – 0.12.0
+
+### Добавлено
+
+- **Привычные синонимы параметров в командах GitLab, Confluence и Jira.** Команда `repo-file`
+  теперь принимает `--file-path` (`file_path` в MCP) наравне с `--path` и `--file`,
+  `issue-search` принимает `--max-results` (`max_results`) вместо `--limit`, а `mr-create`
+  принимает `--source-branch` и `--target-branch` вместо `--source` и `--target`. Команды страниц
+  Confluence, где ключа `--id` раньше не было (`confluence-get`, `confluence-children`,
+  `confluence-comments`, `confluence-versions`, `confluence-tasks`, `confluence-attach` и
+  `confluence-publish`), также принимают `--id` (`id`) вместо `--page`. Несовпадающие значения
+  отклоняются до сетевых запросов.
+
+- **Признак `pending`, когда `wait` упирается в 120-секундный предел MCP.** Если синхронный
+  вызов MCP `wait` прерывает ожидание только из-за защитного предела в 120 секунд и упавших
+  заданий нет, ответ теперь сохраняет `ok: true` и выставляет на верхнем уровне `pending: true`,
+  `mcp-wait-capped: true` и `mcp-wait-budget` – так же, как `mr-create` и `task-close`. Обычное
+  истечение таймаута и упавшие задания по-прежнему возвращают `ok: false`.
+
+### Исправлено
+
+- **Экранирование обычных квадратных скобок в разметке Jira Wiki.** Фрагменты вроде `[7 -> 0]`,
+  `[0..15]` и `[WIP]` вне блоков кода теперь экранируются, чтобы Jira Server не показывала их
+  как битые ссылки. Рабочие ссылки Jira (`[подпись|url]`, `[http://...]`, `[https://...]`,
+  `[mailto:...]`, `[~user]`, `[#anchor]`, `[^attachment]`, `[!...]`) и уже экранированные скобки
+  остаются без изменений.
+
 ## 26.12.2026 – 0.11.1
 
 ### Добавлено
