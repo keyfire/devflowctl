@@ -9357,3 +9357,53 @@ def test_mr_step_fetches_target_past_stale_foreign_refspec(work, tmp_path):
     assert rep["ok"] is True, rep["steps"]
     assert vcs.local_sha(work, "refs/remotes/origin/master") == new_master
     assert vcs.is_ancestor(work, new_master, "HEAD") is True
+
+
+def test_wait_out_saves_utf8_json_and_rejects_conflicting_report_path(tmp_path):
+    """Direct `taskclose.wait` writes UTF-8 JSON to `out`, accepts matching `report_path` and
+    `out`, and rejects conflicting paths before any network call.
+    """
+    pipeline_ok = {
+        "id": 910,
+        "status": "success",
+        "sha": "a" * 40,
+        "ref": "main",
+        "web_url": "https://git.example.com/p/-/pipelines/910",
+    }
+    target = tmp_path / "wait-out" / "report.json"
+    transport = RouteTransport().add("GET", "/pipelines/910", 200, pipeline_ok)
+    rep = taskclose.wait(
+        pipeline=910,
+        profile=CONTOUR,
+        project="4242",
+        out=str(target),
+        gitlab_client=gitlab_api(transport),
+    )
+    assert rep["ok"] is True
+    assert rep["out"] == str(target.resolve())
+    assert rep["report-file"] == str(target.resolve())
+    saved = json.loads(target.read_text(encoding="utf-8"))
+    assert saved["ok"] is True and saved["pipeline-id"] == 910
+
+    same = tmp_path / "same.json"
+    rep_same = taskclose.wait(
+        pipeline=910,
+        profile=CONTOUR,
+        project="4242",
+        out=str(same),
+        report_path=str(same),
+        gitlab_client=gitlab_api(RouteTransport().add("GET", "/pipelines/910", 200, pipeline_ok)),
+    )
+    assert rep_same["ok"] is True and same.exists()
+
+    no_calls = RouteTransport()
+    with pytest.raises(ConfigError, match="два разных пути отчёта"):
+        taskclose.wait(
+            pipeline=910,
+            profile=CONTOUR,
+            project="4242",
+            out=str(tmp_path / "one.json"),
+            report_path=str(tmp_path / "two.json"),
+            gitlab_client=gitlab_api(no_calls),
+        )
+    assert no_calls.calls == []

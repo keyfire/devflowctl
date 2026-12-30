@@ -212,13 +212,18 @@ def test_the_command_is_declared_for_both_surfaces_and_reads_only():
     assert parser.parse_args(["mr-get", "--mr", "!581"]).mr == "!581"
     assert parser.parse_args(["mr-get", "--iid", "581"]).mr == "581"
     assert parser.parse_args(["mr-get", "--iid", "!581"]).mr == "!581"
+    assert parser.parse_args(["mr-get", "--mr-iid", "581"]).mr == "581"
+    assert parser.parse_args(["mr-get", "--mr-iid", "!581"]).mr == "!581"
     parsed = parser.parse_args(["mr-get", "--source", "feature/x", "--body"])
     assert parsed.source == "feature/x" and parsed.body is True
     assert "--apply" not in {option.name for option in commands.MR_GET.arguments}
     for conflict in (
         ["mr-get", "581", "--mr", "582"],
         ["mr-get", "581", "--iid", "582"],
+        ["mr-get", "581", "--mr-iid", "582"],
         ["mr-get", "--mr", "581", "--iid", "582"],
+        ["mr-get", "--mr", "581", "--mr-iid", "582"],
+        ["mr-get", "--iid", "581", "--mr-iid", "582"],
     ):
         with pytest.raises(SystemExit):
             parser.parse_args(conflict)
@@ -232,24 +237,54 @@ def test_iid_alias_reads_the_mr_and_rejects_conflicting_or_invalid_numbers(tmp_p
     by_int_iid = reading(RouteTransport().add("GET", "/merge_requests/62", 200, MERGED), tmp_path, iid=62)
     assert by_int_iid["ok"] is True and by_int_iid["merge-request"]["iid"] == 62
 
+    by_mr_iid = reading(RouteTransport().add("GET", "/merge_requests/62", 200, MERGED), tmp_path, mr_iid="62")
+    assert by_mr_iid["ok"] is True and by_mr_iid["merge-request"]["iid"] == 62
+
+    by_int_mr_iid = reading(RouteTransport().add("GET", "/merge_requests/62", 200, MERGED), tmp_path, mr_iid=62)
+    assert by_int_mr_iid["ok"] is True and by_int_mr_iid["merge-request"]["iid"] == 62
+
     same = reading(
         RouteTransport().add("GET", "/merge_requests/62", 200, MERGED), tmp_path, mr="!62", iid="62"
     )
     assert same["ok"] is True and same["merge-request"]["iid"] == 62
 
+    same_mr_iid = reading(
+        RouteTransport().add("GET", "/merge_requests/62", 200, MERGED),
+        tmp_path,
+        mr="!62",
+        iid="62",
+        mr_iid="!62",
+    )
+    assert same_mr_iid["ok"] is True and same_mr_iid["merge-request"]["iid"] == 62
+
     no_calls = RouteTransport()
     with pytest.raises(ConfigError, match="два разных номера MR"):
         reading(no_calls, tmp_path, mr="62", iid="63")
+    with pytest.raises(ConfigError, match="mr=62 и mr_iid=63"):
+        reading(no_calls, tmp_path, mr="62", mr_iid="63")
+    with pytest.raises(ConfigError, match="iid=62 и mr_iid=63"):
+        reading(no_calls, tmp_path, iid="62", mr_iid="63")
+    with pytest.raises(ConfigError, match="указаны разные номера MR: mr=62, iid=62, mr_iid=63"):
+        reading(no_calls, tmp_path, mr="62", iid="62", mr_iid="63")
     assert no_calls.calls == []
 
     bad = reading(RouteTransport(), tmp_path, iid="abc")
     assert bad["ok"] is False and "abc" in bad["error"]
 
+    bad_mr_iid = reading(RouteTransport(), tmp_path, mr_iid="abc")
+    assert bad_mr_iid["ok"] is False and "abc" in bad_mr_iid["error"]
+
     many = reading(RouteTransport(), tmp_path, iid="62,63")
     assert many["ok"] is False and "mr-ready" in many["error"]
 
+    many_mr_iid = reading(RouteTransport(), tmp_path, mr_iid="62,63")
+    assert many_mr_iid["ok"] is False and "mr-ready" in many_mr_iid["error"]
+
     mixed_bad = reading(RouteTransport(), tmp_path, mr="62", iid="abc")
     assert mixed_bad["ok"] is False and "abc" in mixed_bad["error"]
+
+    mixed_bad_mr_iid = reading(RouteTransport(), tmp_path, mr="62", mr_iid="abc")
+    assert mixed_bad_mr_iid["ok"] is False and "abc" in mixed_bad_mr_iid["error"]
 
 
 def test_repo_as_gitlab_project_slug_works_in_mr_get_and_sibling_readers(tmp_path, monkeypatch):

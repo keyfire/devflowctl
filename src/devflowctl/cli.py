@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, brief, commands, i18n
-from .errors import DevflowError, Interrupted, interruption_words
+from .errors import ConfigError, DevflowError, Interrupted, interruption_words
 from .httpjson import save_json
 
 #: Signals that terminate a run gracefully so the process can report the cause and resume
@@ -697,6 +697,24 @@ def main(argv=None) -> int:
             progress.close()
 
 
+def _resolve_report_alias_conflict(args, report: str) -> str:
+    """Reject conflicting --report and --out paths on report-alias commands before running."""
+    if not hasattr(args, "_out_arg") or not hasattr(args, "_explicit_report"):
+        return report
+    rep = str(getattr(args, "_explicit_report", None) or "").strip()
+    out_arg = str(getattr(args, "_out_arg", None) or "").strip()
+    if rep and out_arg and rep != out_arg:
+        try:
+            same = Path(rep).resolve() == Path(out_arg).resolve()
+        except OSError:
+            same = False
+        if not same:
+            raise ConfigError(
+                f"указаны два разных пути отчёта: report={rep} и out={out_arg}; оставьте один"
+            )
+    return rep or out_arg
+
+
 def _run(args, spec, runtime, *, report: str, form: str, progress=None) -> int:
     """Invoke the handler and print the result in the selected output format.
 
@@ -732,6 +750,15 @@ def _run(args, spec, runtime, *, report: str, form: str, progress=None) -> int:
             values["out"] = out_arg
             report = str(getattr(args, "_explicit_report", None) or "")
             runtime.report = report
+    else:
+        try:
+            report = _resolve_report_alias_conflict(args, report)
+            runtime.report = report
+        except ConfigError as error:
+            if progress:
+                progress.close()
+            ignored = ignored_keys(args, spec)
+            return _fail(_noted({"ok": False, "error": str(error)}, ignored), "", form=form, name=spec.name)
     # Unsupported shared flags are accepted by the parser and noted in both progress output and
     # the report rather than silently dropped. Since --quiet suppresses progress output,
     # recording them in the report ensures background runs still surface ignored flags.

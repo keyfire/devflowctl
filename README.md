@@ -245,12 +245,12 @@ Pass `--profile <name-or-path>` to `devflowctl mcp` to pin a default profile for
 | `mr_list` | List GitLab project merge requests with state, author, reviewer, branch, search and draft filters. |
 | `mr_ready` | Check whether one or more GitLab merge requests satisfy all server and CI conditions to merge right now. |
 | `mr_update` | Update description or draft/ready state of an existing GitLab merge request. |
-| `mr_get` | Read a GitLab merge request card: state, merge readiness, discussions and head pipeline. |
+| `mr_get` | Read a GitLab merge request card (`mr` / `iid` / `mr_iid`): state, merge readiness, discussions and head pipeline. |
 | `mr_discussions` | Read general and inline diff discussion threads on a GitLab merge request. |
 | `mr_comment` | Open a general or inline diff discussion on a GitLab MR, or reply to a thread (with optional `resolve=true`). |
 | `mr_discussion_resolve` | Resolve or reopen one or all open discussion threads on a GitLab MR. |
 | `target_push` | Push a single-commit fast-forward update to the target branch once active MR pipelines finish. |
-| `wait` | Wait for MR merge completion, target-branch unlock or MR head pipelines. |
+| `wait` | Wait for MR merge completion, target-branch unlock, MR head pipelines or a `--pipeline` ID (optional `out` writes the full UTF-8 JSON report). |
 | `ci_pipelines` | List GitLab pipelines of a project or MR with branch, status, source and SHA filters. |
 | `ci_jobs` | List jobs of a GitLab pipeline by pipeline ID, MR or branch (`failed_only` supported). |
 | `ci_trace` | Read a GitLab CI job log: ANSI cleanup, tail/head, error blocks, regex search and section timings. |

@@ -964,3 +964,74 @@ def test_mcp_ux34_aliases_schemas_pre_network_conflicts_and_dispatch(tmp_path, m
         _run(server.call_tool("mr_create", {"source_branch": "feat/ux34", "target_branch": "release"}))
     )["ok"] is True
     assert seen["mr_create"] == ("feat/ux34", "release")
+
+
+def test_mcp_mr_get_mr_iid_alias_and_wait_out_report(tmp_path, monkeypatch):
+    """MCP exposes `mr_iid` on `mr_get` (pre-network conflict checks + clean dispatch) and `out`
+    on `wait` to write the full UTF-8 JSON report while keeping `out`/`report-file` in compact
+    output.
+    """
+    from devflowctl import gitlab, mrget
+    from fixtures import RouteTransport
+    import json
+
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    prof = _write_profile(tmp_path)
+    server = mcp_server.create_server(default_profile=str(prof))
+    tools = {tool.name: tool for tool in _run(server.list_tools())}
+
+    mr_get_props = mcp_server.tool_input_schema(tools["mr_get"])["properties"]
+    assert {"mr", "iid", "mr_iid"} <= set(mr_get_props)
+    wait_props = mcp_server.tool_input_schema(tools["wait"])["properties"]
+    assert "out" in wait_props
+
+    # Pre-network conflicts on mr_get (no GITLAB_TOKEN set).
+    for args, fragment in (
+        ({"mr": "62", "mr_iid": "63"}, "mr_iid=63"),
+        ({"iid": "62", "mr_iid": "63"}, "mr_iid=63"),
+        ({"mr": "62", "iid": "62", "mr_iid": "63"}, "mr_iid=63"),
+    ):
+        res = mcp_server.call_result_dict(_run(server.call_tool("mr_get", args)))
+        assert res["ok"] is False, (args, res)
+        assert fragment in res["error"], (args, res)
+
+    # Dispatch via mr_iid (both int and str).
+    seen_mr: list[str] = []
+    monkeypatch.setattr(
+        mrget,
+        "mr_get",
+        lambda **kw: (
+            seen_mr.append(kw["mr"])
+            or {"ok": True, "merge-request": {"iid": int(str(kw["mr"]).lstrip("!"))}}
+        ),
+    )
+    assert mcp_server.call_result_dict(
+        _run(server.call_tool("mr_get", {"mr_iid": 581}))
+    )["ok"] is True
+    assert mcp_server.call_result_dict(
+        _run(server.call_tool("mr_get", {"mr_iid": "!582"}))
+    )["ok"] is True
+    assert seen_mr == ["581", "!582"]
+
+    # MCP wait writes the full UTF-8 JSON report to `out` and preserves the path in compact output.
+    monkeypatch.setenv("GITLAB_TOKEN", "secret")
+    pipeline_ok = {
+        "id": 777,
+        "status": "success",
+        "sha": "b" * 40,
+        "ref": "main",
+        "web_url": "https://git.example.com/acme/demo/-/pipelines/777",
+    }
+    transport = RouteTransport().add("GET", "/pipelines/777", 200, pipeline_ok)
+    orig_api = gitlab.api
+    monkeypatch.setattr(gitlab, "api", lambda *a, **kw: orig_api(*a, transport=transport, **kw))
+
+    out_file = tmp_path / "mcp-wait.json"
+    wait_res = mcp_server.call_result_dict(
+        _run(server.call_tool("wait", {"pipeline": 777, "project": "acme/demo", "out": str(out_file)}))
+    )
+    assert wait_res["ok"] is True, wait_res
+    assert wait_res["out"] == str(out_file.resolve())
+    assert wait_res["report-file"] == str(out_file.resolve())
+    saved = json.loads(out_file.read_text(encoding="utf-8"))
+    assert saved["ok"] is True and saved["pipeline-id"] == 777

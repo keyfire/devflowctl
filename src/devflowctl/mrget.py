@@ -142,27 +142,38 @@ def _state_words(card: dict) -> str:
     return words
 
 
-def _resolve_mr(mr, iid) -> str:
-    """Normalize mr and its alias iid to a single value; raise ConfigError before network calls if
-    they conflict.
+def _resolve_mr(mr="", iid="", mr_iid="") -> str:
+    """Normalize mr and its aliases iid / mr_iid to a single value; raise ConfigError before
+    network calls if they conflict.
     """
-    raw_mr = "" if mr is None else str(mr).strip()
-    raw_iid = "" if iid is None else str(iid).strip()
-    if raw_mr and raw_iid:
-        mr_iids, mr_bad = wanted_iids(raw_mr)
-        if mr_bad or len(mr_iids) > 1:
-            return raw_mr
-        alias_iids, alias_bad = wanted_iids(raw_iid)
-        if alias_bad or len(alias_iids) > 1:
-            return raw_iid
-        if mr_iids and alias_iids:
-            if mr_iids[0] != alias_iids[0]:
-                raise ConfigError(
-                    f"указаны два разных номера MR: mr={mr_iids[0]} и iid={alias_iids[0]}; оставьте один"
-                )
-            return str(mr_iids[0])
-        return str((mr_iids or alias_iids)[0]) if (mr_iids or alias_iids) else ""
-    return raw_mr or raw_iid
+    given: list[tuple[str, str]] = []
+    for name, value in (("mr", mr), ("iid", iid), ("mr_iid", mr_iid)):
+        raw = "" if value is None else str(value).strip()
+        if raw:
+            given.append((name, raw))
+    if not given:
+        return ""
+    if len(given) == 1:
+        return given[0][1]
+    parsed: list[tuple[str, int]] = []
+    for name, raw in given:
+        iids, bad = wanted_iids(raw)
+        if bad or len(iids) > 1:
+            return raw
+        if iids:
+            parsed.append((name, iids[0]))
+    if not parsed:
+        return ""
+    unique = dict.fromkeys(num for _, num in parsed)
+    if len(unique) == 1:
+        return str(next(iter(unique)))
+    if len(parsed) == 2:
+        raise ConfigError(
+            f"указаны два разных номера MR: {parsed[0][0]}={parsed[0][1]} и "
+            f"{parsed[1][0]}={parsed[1][1]}; оставьте один"
+        )
+    details = ", ".join(f"{name}={num}" for name, num in parsed)
+    raise ConfigError(f"указаны разные номера MR: {details}; оставьте один")
 
 
 def mr_get(
@@ -170,6 +181,7 @@ def mr_get(
     profile=None,
     mr="",
     iid="",
+    mr_iid="",
     source: str = "",
     body: bool = False,
     out: str = "",
@@ -184,12 +196,12 @@ def mr_get(
 ) -> dict:
     """Read an MR: card, merge readiness, head pipeline, and its jobs. Read-only.
 
-    Identify the MR by number (mr or alias iid) or source branch (source); if omitted, uses
-    the MR for the current working directory branch when it clones this project. The
+    Identify the MR by number (mr or alias iid / mr_iid) or source branch (source); if omitted,
+    uses the MR for the current working directory branch when it clones this project. The
     response includes only the description length; pass body for the full text or out to
     write it to a UTF-8 file (use mr-update to edit it).
     """
-    resolved_mr = _resolve_mr(mr, iid)
+    resolved_mr = _resolve_mr(mr, iid, mr_iid)
     reader = Reader(
         profile, project=project, repo=repo, client=client, gitlab_base=gitlab_base,
         token_env=token_env, verify_tls=verify_tls, timeout=timeout, log=log,

@@ -2367,3 +2367,67 @@ def test_ux34_cli_aliases_and_conflicts():
     ):
         with pytest.raises(SystemExit):
             parser.parse_args(bad)
+
+
+def test_wait_cli_out_writes_report_and_rejects_conflicting_report_path(
+    tmp_path, monkeypatch, capsys
+):
+    """CLI `wait --out` writes the full UTF-8 JSON report; passing both `--out` and `--report`
+    with different paths fails before invoking the handler and writes neither file, while
+    matching paths succeed.
+    """
+    from devflowctl import taskclose
+
+    seen: list[tuple[str, str]] = []
+
+    def fake_wait(until="", **kwargs):
+        seen.append((kwargs.get("out") or "", kwargs.get("report_path") or ""))
+        return {
+            "ok": True,
+            "mode": "wait",
+            "wait": "pipeline",
+            "pipeline-id": kwargs.get("pipeline"),
+            "steps": [{"step": "wait", "wait": "pipeline", "status": "ok", "message": "готов"}],
+        }
+
+    monkeypatch.setattr(taskclose, "wait", fake_wait)
+
+    out_path = tmp_path / "reports" / "wait-result.json"
+    rc = cli.main(["wait", "--pipeline", "501", "--out", str(out_path), "--json", "--quiet"])
+    captured = capsys.readouterr()
+    assert rc == 0, captured
+    printed = json.loads(captured.out)
+    assert printed["ok"] is True
+    assert printed["report-file"] == str(out_path.resolve())
+    assert json.loads(out_path.read_text(encoding="utf-8")) == printed
+    assert seen == [("", str(out_path))]
+
+    # Same path in both --out and --report is allowed (including relative vs absolute).
+    seen.clear()
+    same_path = tmp_path / "same.json"
+    rc = cli.main([
+        "--report", str(same_path), "wait", "--pipeline", "501", "--out", str(same_path), "--json", "--quiet"
+    ])
+    captured = capsys.readouterr()
+    assert rc == 0, captured
+    assert json.loads(same_path.read_text(encoding="utf-8"))["ok"] is True
+    assert seen == [("", str(same_path))]
+
+    # Different paths in --out and --report conflict before handler invocation in any flag order.
+    rep_a = tmp_path / "a.json"
+    out_b = tmp_path / "b.json"
+    for argv in (
+        ["wait", "--pipeline", "501", "--out", str(out_b), "--report", str(rep_a), "--json", "--quiet"],
+        ["wait", "--pipeline", "501", "--report", str(rep_a), "--out", str(out_b), "--json", "--quiet"],
+        ["--report", str(rep_a), "wait", "--pipeline", "501", "--out", str(out_b), "--json", "--quiet"],
+    ):
+        seen.clear()
+        rc = cli.main(argv)
+        captured = capsys.readouterr()
+        assert rc == 1, (argv, captured)
+        err = json.loads(captured.err)
+        assert err["ok"] is False
+        assert "два разных пути отчёта" in err["error"]
+        assert str(rep_a) in err["error"] and str(out_b) in err["error"]
+        assert seen == []
+        assert not rep_a.exists() and not out_b.exists()

@@ -860,6 +860,7 @@ def wait(
     insecure=False,
 ):
     """Command handler: collect parameters and delegate to taskclose."""
+    taskclose._resolve_report_out(runtime.report or "", out or "")
     resolved_pipeline = taskclose._resolve_pipeline_alias(pipeline, pipeline_id)
     profile_start = "." if (not project and gitlab.project_path_from_repo(repo)) else (repo or ".")
     contour = _profile(profile, profile_start)
@@ -1182,6 +1183,7 @@ def mr_get(
     *,
     mr="",
     iid="",
+    mr_iid="",
     source="",
     body=False,
     out="",
@@ -1194,10 +1196,10 @@ def mr_get(
     insecure=False,
 ):
     """Handler for the mr-get command."""
+    resolved_mr = mrget._resolve_mr(mr, iid, mr_iid)
     common = _reading(runtime, profile, repo, project, gitlab_base, token_env, verify_tls, insecure)
     return mrget.mr_get(
-        mr="" if mr is None else str(mr),
-        iid="" if iid is None else str(iid),
+        mr=resolved_mr,
         source=source or "",
         body=bool(body),
         out=out or "",
@@ -1213,13 +1215,18 @@ MR_GET = Spec(
         Option(
             "mr",
             help=(
-                "номер MR (iid), например 581 (принимается и ключом --mr или --iid; знак \"!\" "
-                "перед номером допускается)"
+                "номер MR (iid), например 581 (принимается и ключом --mr, --iid или --mr-iid; "
+                "знак \"!\" перед номером допускается)"
             ),
             cli_alias="--mr",
         ),
         Option(
             "--iid",
+            help="синоним mr: номер MR (iid), например 581 (знак \"!\" перед номером допускается)",
+            alias_of="mr",
+        ),
+        Option(
+            "--mr-iid",
             help="синоним mr: номер MR (iid), например 581 (знак \"!\" перед номером допускается)",
             alias_of="mr",
         ),

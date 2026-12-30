@@ -6441,6 +6441,22 @@ def close(
     return report
 
 
+def _resolve_report_out(report_path: str, out: str) -> str:
+    """Resolve report_path and out before any network call, rejecting conflicting paths."""
+    rep = (report_path or "").strip()
+    out_path = (out or "").strip()
+    if rep and out_path and rep != out_path:
+        try:
+            same = Path(rep).resolve() == Path(out_path).resolve()
+        except OSError:
+            same = False
+        if not same:
+            raise ConfigError(
+                f"указаны два разных пути отчёта: report={rep} и out={out_path}; оставьте один"
+            )
+    return rep or out_path
+
+
 def wait(
     until: str = "",
     *,
@@ -6481,6 +6497,8 @@ def wait(
     Tests inject sleep and clock together so mocked sleeps advance simulated time without
     blocking until timeout.
     """
+    effective_report = _resolve_report_out(report_path, out)
+    out_path = (out or "").strip()
     kind, resolved_pipeline = _resolve_wait_target(until, pipeline, pipeline_id)
     profile = need_profile(profile)
     resolved_project = str(project or "").strip()
@@ -6509,7 +6527,7 @@ def wait(
         mcp_budget=mcp_budget,
         poll_failures=poll_failures,
         log_lines=log_lines,
-        report_path=report_path or out,
+        report_path=effective_report,
         gitlab_client=gitlab_client,
         log=log,
         events=events,
@@ -6527,8 +6545,8 @@ def wait(
         ),
     )
     report = waiting.run_wait(kind, pipeline_id=resolved_pipeline)
-    if out:
-        report["out"] = save_json(out, report)
+    if out_path:
+        report["out"] = save_json(out_path, report)
     return report
 
 
