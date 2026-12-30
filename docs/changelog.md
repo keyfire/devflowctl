@@ -13,6 +13,16 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-12-30 – 0.12.1
+
+### Fixed
+
+- **Targeted `git fetch` fallback when `.git/config` keeps a deleted remote branch.** If
+  `git fetch origin --prune` fails because a configured remote branch no longer exists on the
+  server, `vcs.fetch` now fetches the known target branch directly so `mr-create`, `task-close`,
+  and `target-push` keep working. Network, authentication, and missing-target errors still fail
+  as before.
+
 ## 2026-12-27 – 0.12.0
 
 ### Added
