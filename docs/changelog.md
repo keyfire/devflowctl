@@ -13,7 +13,18 @@ day are named in the heading. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 2026-12-30 – 0.12.1
+## 2026-12-30 – 0.12.2
+
+### Added
+
+- **`--mr-iid` (`mr_iid`) alias in `mr-get` / `mr_get`.** Both CLI and MCP now accept `--mr-iid`
+  (`mr_iid`) alongside `mr` and `--iid` (`iid`). Conflicting MR numbers fail before any network
+  request, while matching values such as `!62` and `62` resolve to the same merge request.
+
+- **Report path conflict checks for `--out` and `--report` in `wait`.** Passing `--out <path>`
+  (or `out` in MCP) writes the full UTF-8 JSON report to disk. Combining `--out` with a different
+  global `--report` path now stops before any API call instead of silently overwriting one flag
+  with the other, while identical paths continue to work without error.
 
 ### Fixed
 
