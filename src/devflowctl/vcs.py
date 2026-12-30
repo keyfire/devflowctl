@@ -340,10 +340,35 @@ def count_commits(repo, first: str, second: str) -> tuple:
     return int(out.strip()), ""
 
 
-def fetch(repo, remote: str = "origin"):
-    """Fetch remote tracking refs; modifies only `refs/remotes`."""
+# Git error emitted when `git fetch <remote> --prune` fails because a specific branch listed in
+# `remote.<remote>.fetch` no longer exists on the remote (common after a single-branch clone or
+# `git remote set-branches --add` once that foreign branch is deleted).
+_MISSING_REMOTE_REF = re.compile(
+    r"couldn't find remote ref|не удалось найти внешнюю ссылку",
+    re.IGNORECASE,
+)
+
+
+def fetch(repo, remote: str = "origin", target: str = ""):
+    """Fetch remote tracking refs; modifies only `refs/remotes`.
+
+    When `target` is given and a general `git fetch <remote> --prune` fails because
+    `remote.<remote>.fetch` lists a deleted foreign branch, falls back to a targeted fetch of
+    `target` (`+refs/heads/<target>:refs/remotes/<remote>/<target>`). Other errors (network,
+    auth, timeout) and a missing `target` branch itself still fail.
+    """
     code, out, err = run(repo, "fetch", remote, "--prune", timeout=300.0)
-    return code == 0, (err or out)
+    if code == 0:
+        return True, (err or out)
+    detail = err or out
+    branch = (target or "").strip()
+    if branch.startswith("refs/heads/"):
+        branch = branch[len("refs/heads/"):]
+    if branch and _MISSING_REMOTE_REF.search(detail):
+        refspec = f"+refs/heads/{branch}:refs/remotes/{remote}/{branch}"
+        t_code, t_out, t_err = run(repo, "fetch", remote, refspec, timeout=300.0)
+        return t_code == 0, (t_err or t_out)
+    return False, detail
 
 
 def unmerged_files(repo) -> list[str]:

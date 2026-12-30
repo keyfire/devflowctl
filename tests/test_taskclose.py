@@ -9219,3 +9219,141 @@ def test_ux32_mr_create_uncommitted_before_mr_pycache_hint_ru_and_en(work):
             assert rep["hint"] == mr_step["hint"]
     finally:
         i18n.set_lang(None)
+
+
+def _setup_stale_foreign_refspec(work: Path, tmp_path: Path) -> str:
+    """Configure `work` with a deleted foreign branch in `remote.origin.fetch` and advance
+    `origin/master` from a peer clone, returning the new `origin/master` SHA.
+    """
+    origin_url = vcs.remote_url(work)
+    peer = tmp_path / "peer_stale_refspec"
+    subprocess.run(
+        ["git", "clone", "-q", origin_url, str(peer)],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+    git(peer, "config", "user.email", "peer@example.com")
+    git(peer, "config", "user.name", "Peer")
+    git(peer, "checkout", "-qb", "feature/stale-deleted")
+    (peer / "stale.txt").write_text("stale\n", encoding="utf-8")
+    git(peer, "add", "stale.txt")
+    git(peer, "commit", "-qm", "stale commit")
+    git(peer, "push", "-q", "origin", "feature/stale-deleted")
+
+    # Narrow remote.origin.fetch to explicit branch refspecs (master + stale-deleted), then
+    # delete the foreign branch on origin and advance master.
+    git(work, "config", "--unset-all", "remote.origin.fetch")
+    git(
+        work,
+        "config",
+        "--add",
+        "remote.origin.fetch",
+        "+refs/heads/feature/stale-deleted:refs/remotes/origin/feature/stale-deleted",
+    )
+    git(
+        work,
+        "config",
+        "--add",
+        "remote.origin.fetch",
+        "+refs/heads/master:refs/remotes/origin/master",
+    )
+    git(peer, "checkout", "-q", "master")
+    (peer / "peer_update.txt").write_text("fresh master\n", encoding="utf-8")
+    git(peer, "add", "peer_update.txt")
+    git(peer, "commit", "-qm", "peer advance master")
+    git(peer, "push", "-q", "origin", "master")
+    git(peer, "push", "-q", "origin", "--delete", "feature/stale-deleted")
+    return vcs.local_sha(peer, "HEAD")
+
+
+def test_fetch_falls_back_to_target_when_stale_foreign_refspec_breaks_general_fetch(work, tmp_path):
+    """A stale deleted branch in `remote.origin.fetch` breaks `git fetch origin --prune`,
+    while `vcs.fetch(..., target='master')` falls back to fetching only the target branch.
+    """
+    new_master = _setup_stale_foreign_refspec(work, tmp_path)
+
+    ok_plain, msg_plain = vcs.fetch(work)
+    assert ok_plain is False
+    assert "couldn't find remote ref" in msg_plain.lower()
+
+    ok_target, _ = vcs.fetch(work, target="master")
+    assert ok_target is True
+    assert vcs.local_sha(work, "refs/remotes/origin/master") == new_master
+
+    ok_missing, msg_missing = vcs.fetch(work, target="no-such-target")
+    assert ok_missing is False
+    assert "no-such-target" in msg_missing
+
+
+def test_fetch_does_not_fall_back_on_non_ref_errors(monkeypatch):
+    """Network, auth, or timeout errors must fail immediately without a targeted retry."""
+    calls = []
+
+    def fake_run(repo, *args, **kwargs):
+        calls.append(args)
+        return 128, "", "fatal: Could not read from remote repository."
+
+    monkeypatch.setattr(vcs, "run", fake_run)
+    ok, msg = vcs.fetch(".", target="master")
+    assert ok is False
+    assert "Could not read from remote repository" in msg
+    assert calls == [("fetch", "origin", "--prune")]
+
+
+def test_fetch_fallback_recognizes_localized_russian_missing_ref(monkeypatch):
+    """Localized missing-ref messages also trigger the targeted fallback and strip refs/heads/."""
+    calls = []
+
+    def fake_run(repo, *args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            return 128, "", "fatal: не удалось найти внешнюю ссылку refs/heads/stale"
+        return 0, "", ""
+
+    monkeypatch.setattr(vcs, "run", fake_run)
+    ok, _ = vcs.fetch(".", target="refs/heads/master")
+    assert ok is True
+    assert calls == [
+        ("fetch", "origin", "--prune"),
+        ("fetch", "origin", "+refs/heads/master:refs/remotes/origin/master"),
+    ]
+
+
+def test_mr_step_fetches_target_past_stale_foreign_refspec(work, tmp_path):
+    """`step_mr` with `apply=True` passes `target=self.target` to `vcs.fetch`, so a stale
+    foreign refspec in `.git/config` does not block merging `origin/master` and pushing.
+    """
+    git(work, "checkout", "-qb", "feature/WEB-808")
+    (work / "own.txt").write_text("own change\n", encoding="utf-8")
+    git(work, "add", "own.txt")
+    git(work, "commit", "-qm", "own change")
+    new_master = _setup_stale_foreign_refspec(work, tmp_path)
+
+    mr_card = {
+        **MR_OPEN,
+        "iid": 77,
+        "title": "WEB-808 Fetch past stale refspec",
+        "source_branch": "feature/WEB-808",
+        "target_branch": "master",
+    }
+    gl = (
+        RouteTransport()
+        .add("GET", "/merge_requests?", 200, [])
+        .add("POST", "/merge_requests", 201, mr_card)
+        .add("GET", "/merge_requests/77", 200, mr_card)
+    )
+    rep = taskclose.mr_create(
+        "feature/WEB-808",
+        profile=CONTOUR,
+        repo=str(work),
+        project="4242",
+        target="master",
+        title="WEB-808 Fetch past stale refspec",
+        step="mr",
+        apply=True,
+        gitlab_client=gitlab_api(gl),
+    )
+    assert rep["ok"] is True, rep["steps"]
+    assert vcs.local_sha(work, "refs/remotes/origin/master") == new_master
+    assert vcs.is_ancestor(work, new_master, "HEAD") is True

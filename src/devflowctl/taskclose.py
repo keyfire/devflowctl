@@ -1558,7 +1558,7 @@ class Closing:
                 }
 
             self.log(f"git fetch origin в {state['repo']}")
-            fetched, message = vcs.fetch(self.repo)
+            fetched, message = vcs.fetch(self.repo, target=self.target)
             if not fetched:
                 return {**result, "status": "failed", "message": f"git fetch не выполнился: {message}"}
 
@@ -3078,7 +3078,7 @@ class Closing:
             return {}
         # `origin/<target>` may be stale; without a fresh fetch, a teammate's merge is
         # invisible.
-        vcs.fetch(self.repo)
+        vcs.fetch(self.repo, target=self.target)
         if self._merged_locally(sha) is not True:
             return {}
         return {
@@ -3897,7 +3897,7 @@ class Closing:
         else:
             try:
                 # Local git check, not an API response.
-                vcs.fetch(self.repo)
+                vcs.fetch(self.repo, target=self.target)
                 ancestor = self._merged_locally(sha)
                 result["ancestor-of-target"] = ancestor
                 if ancestor is not True:
@@ -5273,7 +5273,7 @@ class Closing:
                 return refused
         if self.apply:
             self.log(f"git fetch origin в {self.repo}")
-            fetched, answer = vcs.fetch(self.repo)
+            fetched, answer = vcs.fetch(self.repo, target=self.target)
             if not fetched:
                 return {**result, "status": "failed", "message": f"git fetch не выполнился: {answer}"}
             target_sha = vcs.local_sha(self.repo, f"refs/remotes/origin/{self.target}")

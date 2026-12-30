@@ -733,3 +733,32 @@ def test_the_permission_reaches_the_command_and_its_repeat(monkeypatch, capsys, 
     # again.
     report = pushing(keyed, routes(origin, [[MR_RUNNING]]), allow_keys="WEB-325")
     assert "--allow-keys WEB-325 --apply" in report["next"]
+
+
+def test_target_push_fetches_target_past_stale_foreign_refspec(origin, record, tmp_path):
+    """A stale deleted foreign branch in `remote.origin.fetch` must not block `target-push`
+    from fetching `origin/master`, carrying the commit over, and pushing.
+    """
+    git(record, "config", "--unset-all", "remote.origin.fetch")
+    git(
+        record,
+        "config",
+        "--add",
+        "remote.origin.fetch",
+        "+refs/heads/deleted-foreign:refs/remotes/origin/deleted-foreign",
+    )
+    git(
+        record,
+        "config",
+        "--add",
+        "remote.origin.fetch",
+        "+refs/heads/master:refs/remotes/origin/master",
+    )
+    theirs = neighbour_pushes(origin, tmp_path)
+
+    report = pushing(record, routes(origin, [[MR_OLD]]), apply=True)
+
+    push = step(report, "push")
+    assert report["ok"] is True and push["status"] == "ok", report["summary"]
+    assert git(record, "rev-parse", "HEAD~1") == theirs
+    assert origin_head(origin) == git(record, "rev-parse", "HEAD")
